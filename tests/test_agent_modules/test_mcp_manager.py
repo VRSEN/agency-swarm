@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1153,3 +1156,44 @@ def test_build_persistence_key_separates_custom_storage(tmp_path: Path) -> None:
     key_b = _build_persistence_key(MCPServerOAuthClient(server_b), "user-a")
 
     assert key_a != key_b
+
+
+def test_atexit_shutdown_closes_stdio_mcp_server_without_error(tmp_path: Path) -> None:
+    server_script = tmp_path / "tiny_stdio_server.py"
+    server_script.write_text(
+        "from fastmcp import FastMCP\n"
+        "mcp = FastMCP('tiny')\n"
+        "@mcp.tool\n"
+        "def add(a: int, b: int) -> int:\n"
+        "    return a + b\n"
+        "mcp.run(transport='stdio', show_banner=False)\n",
+        encoding="utf-8",
+    )
+    runner_script = (
+        "import logging, sys\n"
+        "logging.basicConfig(level=logging.WARNING, stream=sys.stderr, format='%(levelname)s %(name)s: %(message)s')\n"
+        "from agents.mcp import MCPServerStdio\n"
+        "from agency_swarm import Agency, Agent\n"
+        f"srv = MCPServerStdio(name='tiny', params={{'command': sys.executable, 'args': [{str(server_script)!r}]}})\n"
+        "agent = Agent(name='A', instructions='test', mcp_servers=[srv])\n"
+        "Agency(agent)\n"
+        "print('tools:', [t.name for t in agent.tools], flush=True)\n"
+    )
+    env = {
+        **os.environ,
+        "OPENAI_API_KEY": "sk-test-no-network",
+        "OPENAI_AGENTS_DISABLE_TRACING": "1",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", runner_script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    combined = proc.stdout + "\n" + proc.stderr
+    assert proc.returncode == 0, combined
+    assert "tools: ['add']" in proc.stdout, combined
+    assert "Error during MCP server" not in combined, combined
+    assert "cannot schedule new futures after interpreter shutdown" not in combined, combined

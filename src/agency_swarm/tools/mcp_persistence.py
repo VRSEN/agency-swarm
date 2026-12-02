@@ -405,13 +405,11 @@ class PersistentMCPServerManager:
 
         return self._submit_to_loop(_run())
 
-    async def _await_future(self, fut: Future, timeout: float | None = None) -> Any:  # noqa: ANN401
-        loop = asyncio.get_running_loop()
-
-        def _get_result():
-            return fut.result(timeout=timeout)
-
-        return await loop.run_in_executor(None, _get_result)
+    async def _await_future(self, fut: Future[Any], timeout: float | None = None) -> Any:  # noqa: ANN401
+        wrapped = asyncio.wrap_future(fut, loop=asyncio.get_running_loop())
+        if timeout is None:
+            return await wrapped
+        return await asyncio.wait_for(wrapped, timeout=timeout)
 
     def mark_atexit_registered(self) -> bool:
         with self._registration_lock:
