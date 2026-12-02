@@ -210,12 +210,12 @@ def run_stream_with_guardrails(
             metadata_store = StreamMetadataStore()
             id_normalizer = StreamIdNormalizer()
             streaming_result: RunResultStreaming | None = None
-            initial_saved_count = 0
+            initial_messages: list[TResponseInputItem] = []
             if agency_context and agency_context.thread_manager:
                 try:
-                    initial_saved_count = len(agency_context.thread_manager.get_all_messages())
+                    initial_messages = agency_context.thread_manager.get_all_messages()
                 except Exception:
-                    initial_saved_count = 0
+                    pass
 
             async def _streaming_worker(
                 input_items=input_items,
@@ -457,7 +457,6 @@ def run_stream_with_guardrails(
 
                     yield event
 
-                # Check if input guardrail tripped either via exception or SDK results
                 input_guardrail_tripped = input_guardrail_from_exception
                 guardrail_guidance_text = exception_guardrail_guidance
                 if streaming_result is not None:
@@ -480,13 +479,12 @@ def run_stream_with_guardrails(
                     if agency_context and agency_context.thread_manager:
                         pruned_messages = prune_guardrail_messages(
                             agency_context.thread_manager.get_all_messages(),
-                            initial_saved_count=initial_saved_count,
+                            initial_saved_count=len(initial_messages),
                             run_trace_id=run_trace_id,
                             collapse_to_root=sender_name is None,
                         )
                         agency_context.thread_manager.replace_messages(pruned_messages)
                         agency_context.thread_manager.persist()
-                    # Reset flag so subsequent retries (if any) reinitialize
                     input_guardrail_from_exception = False
                     exception_guardrail_guidance = ""
 
@@ -511,7 +509,7 @@ def run_stream_with_guardrails(
                                 fallback_agent_run_id=current_agent_run_id,
                                 session_agent_run_id=session.agent_run_id,
                                 agency_context=agency_context,
-                                initial_saved_count=initial_saved_count,
+                                initial_messages=initial_messages,
                             )
                     if streaming_result is not None:
                         if result_callback is not None:

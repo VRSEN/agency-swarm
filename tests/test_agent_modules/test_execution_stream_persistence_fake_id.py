@@ -110,7 +110,7 @@ def test_persist_streamed_items_keeps_structured_file_input_for_follow_up_replay
         run_trace_id="trace",
         fallback_agent_run_id="agent_run_attachment",
         agency_context=agency_context,
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     persisted = thread_manager.get_all_messages()
@@ -178,7 +178,7 @@ def test_persist_streamed_items_uses_collected_items_when_final_new_items_empty(
         run_trace_id="trace",
         fallback_agent_run_id="agent_run_attachment",
         agency_context=agency_context,
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     persisted = thread_manager.get_all_messages()
@@ -252,7 +252,7 @@ def test_persist_streamed_items_excludes_guardrail_retry_control_messages() -> N
         run_trace_id="trace",
         fallback_agent_run_id=run_id,
         agency_context=agency_context,
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     persisted = thread_manager.get_all_messages()
@@ -313,7 +313,7 @@ def test_persist_streamed_items_maps_by_python_object_id_with_fake_ids(mock_extr
         run_trace_id="trace",
         fallback_agent_run_id="agent_run_runner",
         agency_context=agency_context,
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     persisted = thread_manager.get_all_messages()
@@ -381,7 +381,7 @@ def test_persist_streamed_items_does_not_drop_unrelated_placeholder_id_items() -
         run_trace_id="trace",
         fallback_agent_run_id="agent_run_runner",
         agency_context=agency_context,
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     persisted = thread_manager.get_all_messages()
@@ -447,7 +447,7 @@ def test_persist_streamed_items_hash_collision_is_fifo(mock_extract, mock_filter
         run_trace_id="trace",
         fallback_agent_run_id="agent_run_runner",
         agency_context=agency_context,
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     persisted = thread_manager.get_all_messages()
@@ -492,7 +492,7 @@ def test_persist_streamed_items_normalizes_placeholder_tool_ids(mock_extract, mo
         run_trace_id="trace",
         fallback_agent_run_id="agent_run_runner",
         agency_context=agency_context,
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     persisted = thread_manager.get_all_messages()
