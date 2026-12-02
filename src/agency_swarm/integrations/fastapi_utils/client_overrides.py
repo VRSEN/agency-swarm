@@ -77,8 +77,9 @@ def apply_openai_client_config(agency: Agency, config: ClientConfig) -> None:
     for agent in agency.agents.values():
         gateway_applied = False
         if config.model is not None:
+            previous_model = agent.model
             gateway_applied = _apply_request_model_override(agent, config.model, config)
-            _refresh_framework_defaults_after_model_swap(agent)
+            _refresh_framework_defaults_after_model_swap(agent, previous_model=previous_model)
         _apply_request_model_settings_extra_args(agent, config)
 
         # File attachment handling uses agent.client / agent.client_sync directly.
