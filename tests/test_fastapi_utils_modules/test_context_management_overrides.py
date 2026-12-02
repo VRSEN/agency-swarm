@@ -1,7 +1,7 @@
 """Unit tests for FastAPI per-request `context_management` overrides."""
 
 import pytest
-from agents import OpenAIResponsesModel
+from agents import ModelSettings, OpenAIResponsesModel
 from openai import AsyncOpenAI
 
 from agency_swarm import Agency, Agent
@@ -59,3 +59,56 @@ def test_client_config_extra_args_context_management_none_clears_default_without
 
     kwargs = _build_responses_kwargs(agent)
     assert not isinstance(kwargs["context_management"], list)
+
+
+@pytest.mark.parametrize(
+    "target_model",
+    [
+        "gpt-4o",
+        "gpt-5.4-mini",
+        "anthropic/claude-sonnet-4",
+    ],
+)
+def test_client_config_model_swap_refreshes_default_context_management(target_model: str) -> None:
+    """Swapping a default agent to another model recomputes its compaction threshold."""
+    agent = Agent(name="Assistant", instructions="You are helpful.")
+    agency = Agency(agent)
+
+    apply_openai_client_config(agency, ClientConfig(model=target_model))
+
+    fresh_agent = Agent(name="Fresh", instructions="You are helpful.", model=target_model)
+    assert agent.model_settings.context_management == fresh_agent.model_settings.context_management
+
+
+def test_client_config_model_swap_from_non_openai_sets_target_compaction_default() -> None:
+    """Swapping a non-OpenAI agent to an OpenAI model applies the target's compaction default."""
+    agent = Agent(name="Assistant", instructions="You are helpful.", model="anthropic/claude-sonnet-4")
+    agency = Agency(agent)
+
+    apply_openai_client_config(agency, ClientConfig(model="gpt-4o"))
+
+    fresh_agent = Agent(name="Fresh", instructions="You are helpful.", model="gpt-4o")
+    assert agent.model_settings.context_management == fresh_agent.model_settings.context_management
+
+
+@pytest.mark.parametrize(
+    "explicit_value",
+    [
+        [],
+        [{"type": "compaction", "compact_threshold": 50_000}],
+    ],
+)
+def test_client_config_model_swap_preserves_explicit_context_management(
+    explicit_value: list[dict[str, object]],
+) -> None:
+    """An explicit opt-out or custom compaction setting survives a per-request model swap."""
+    agent = Agent(
+        name="Assistant",
+        instructions="You are helpful.",
+        model_settings=ModelSettings(context_management=explicit_value),
+    )
+    agency = Agency(agent)
+
+    apply_openai_client_config(agency, ClientConfig(model="gpt-4o"))
+
+    assert agent.model_settings.context_management == explicit_value
