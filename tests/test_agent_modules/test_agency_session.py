@@ -1,15 +1,31 @@
 """Tests for AgencySession: the SDK Session adapter over the shared flat store."""
 
 import json
+import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from agents import TResponseInputItem
+from agents import GuardrailFunctionOutput, TResponseInputItem, output_guardrail
+from agents.items import ModelResponse, TResponseOutputItem, TResponseStreamEvent
+from agents.models.interface import Model
+from agents.usage import Usage
+from openai.types.responses import (
+    Response,
+    ResponseCompletedEvent,
+    ResponseCreatedEvent,
+    ResponseFunctionToolCall,
+    ResponseOutputItemAddedEvent,
+    ResponseOutputItemDoneEvent,
+    ResponseOutputMessage,
+    ResponseOutputText,
+)
 
 from agency_swarm import Agency, Agent, ThreadManager
 from agency_swarm.agent.agency_session import create_agency_session
 from agency_swarm.agent.context_types import AgencyContext
 from agency_swarm.messages import MessageFormatter
+from agency_swarm.tools.send_message import Handoff
 from tests.deterministic_model import DeterministicModel
 
 
@@ -290,3 +306,135 @@ async def test_send_message_mid_tool_call_writes_shared_store() -> None:
     pair_messages = [m for m in stored if m.get("callerAgent") == "CallerAgent"]
     assert pair_messages, "nested run must persist pair-scoped messages into the shared store"
     assert any(m.get("agent") == "ResponderAgent" for m in pair_messages)
+
+
+class _ScriptedHandoffModel(Model):
+    """Minimal scripted Model for offline handoff + guardrail retry tests."""
+
+    def __init__(self, steps: list[tuple[str, str]]) -> None:
+        self._steps = list(steps)
+        self._index = 0
+
+    def _next_output(self) -> TResponseOutputItem:
+        kind, value = self._steps[self._index]
+        self._index += 1
+        if kind == "handoff":
+            return ResponseFunctionToolCall(
+                id=f"fc_{self._index}",
+                call_id=f"call_{self._index}",
+                name=value,
+                arguments="{}",
+                type="function_call",
+                status="completed",
+            )
+        return ResponseOutputMessage(
+            id=f"msg_{self._index}",
+            role="assistant",
+            status="completed",
+            type="message",
+            content=[ResponseOutputText(text=value, type="output_text", annotations=[])],
+        )
+
+    async def get_response(self, *args: Any, **kwargs: Any) -> ModelResponse:
+        output = self._next_output()
+        return ModelResponse(output=[output], usage=Usage(), response_id=f"resp_{self._index}")
+
+    def stream_response(self, *args: Any, **kwargs: Any) -> AsyncIterator[TResponseStreamEvent]:
+        output = self._next_output()
+        response_id = f"resp_{self._index}"
+
+        async def _events() -> AsyncIterator[TResponseStreamEvent]:
+            response = Response(
+                id=response_id,
+                created_at=time.time(),
+                model="scripted",
+                object="response",
+                output=[output],
+                parallel_tool_calls=False,
+                tool_choice="auto",
+                tools=[],
+                status="completed",
+                usage=None,
+            )
+            yield ResponseCreatedEvent(response=response, sequence_number=0, type="response.created")
+            yield ResponseOutputItemAddedEvent(
+                item=output, output_index=0, sequence_number=1, type="response.output_item.added"
+            )
+            yield ResponseOutputItemDoneEvent(
+                item=output, output_index=0, sequence_number=2, type="response.output_item.done"
+            )
+            yield ResponseCompletedEvent(response=response, sequence_number=3, type="response.completed")
+
+        return _events()
+
+
+@output_guardrail
+def _reject_bad_output(ctx: Any, agent: Any, output: Any) -> GuardrailFunctionOutput:
+    if "BAD" in str(output):
+        return GuardrailFunctionOutput(output_info="Do not say BAD", tripwire_triggered=True)
+    return GuardrailFunctionOutput(output_info="", tripwire_triggered=False)
+
+
+def _build_handoff_guardrail_agency() -> tuple[Agency, Agent]:
+    agent_a = Agent(
+        name="AgentA",
+        instructions="a",
+        model=_ScriptedHandoffModel([("handoff", "transfer_to_AgentB"), ("text", "Retried answer from A")]),
+        validation_attempts=1,
+    )
+    agent_b = Agent(
+        name="AgentB",
+        instructions="b",
+        model=_ScriptedHandoffModel([("text", "BAD answer from B")]),
+        output_guardrails=[_reject_bad_output],
+    )
+    return Agency(agent_a, agent_b, communication_flows=[(agent_a, agent_b, Handoff)]), agent_a
+
+
+@pytest.mark.asyncio
+async def test_guardrail_retry_after_handoff_attributes_retried_message_to_starting_agent() -> None:
+    """Non-streaming: after B trips an output guardrail, A's retried message is stored under A."""
+    agency, _ = _build_handoff_guardrail_agency()
+
+    result = await agency.get_response("hi", recipient_agent="AgentA")
+    assert result.final_output == "Retried answer from A"
+
+    retried = [
+        m for m in agency.thread_manager.get_all_messages() if "Retried answer from A" in str(m.get("content", ""))
+    ]
+    assert len(retried) == 1
+    assert retried[0]["agent"] == "AgentA"
+
+    # Also verify agent-to-agent slice: retried message stays in (AgentA, CallerAgent).
+    pair_agency, pair_a = _build_handoff_guardrail_agency()
+    ctx = pair_agency.get_agent_context("AgentA")
+    pair_result = await pair_a.get_response("hi", sender_name="CallerAgent", agency_context=ctx)
+    assert pair_result.final_output == "Retried answer from A"
+
+    pair_history = pair_agency.thread_manager.get_conversation_history("AgentA", "CallerAgent")
+    pair_retried = [m for m in pair_history if "Retried answer from A" in str(m.get("content", ""))]
+    assert len(pair_retried) == 1
+    assert pair_retried[0]["agent"] == "AgentA"
+    assert pair_retried[0]["callerAgent"] == "CallerAgent"
+
+
+@pytest.mark.asyncio
+async def test_streaming_guardrail_retry_after_handoff_attributes_retried_message_to_starting_agent() -> None:
+    """Streaming: after B trips an output guardrail, A's retried message is stored under A."""
+    agency, _ = _build_handoff_guardrail_agency()
+    observed_agents: list[str | None] = []
+
+    stream = agency.get_response_stream("hi", recipient_agent="AgentA")
+    async for _ in stream:
+        for msg in agency.thread_manager.get_all_messages():
+            if "Retried answer from A" in str(msg.get("content", "")):
+                observed_agents.append(msg.get("agent"))
+
+    assert observed_agents, "expected retried message to persist during streaming retry"
+    assert set(observed_agents) == {"AgentA"}
+
+    retried = [
+        m for m in agency.thread_manager.get_all_messages() if "Retried answer from A" in str(m.get("content", ""))
+    ]
+    assert len(retried) == 1
+    assert retried[0]["agent"] == "AgentA"

@@ -177,8 +177,7 @@ def run_stream_with_guardrails(
     cancel_state: dict[str, Any] = {"mode": "immediate"}  # Shared state for cancel mode
 
     async def _guarded_stream() -> AsyncGenerator[StreamEvent | dict[str, Any]]:
-        nonlocal wrapper
-        nonlocal current_agent_run_id
+        nonlocal wrapper, current_agent_run_id
         attempts_remaining = int(validation_attempts or 0)
         input_items = initial_input_items
 
@@ -228,9 +227,8 @@ def run_stream_with_guardrails(
                 agency_context=agency_context,
                 sender_name=sender_name,
             ) -> None:
-                nonlocal guardrail_exception, streaming_result
+                nonlocal guardrail_exception, streaming_result, input_guardrail_exception
                 nonlocal input_guardrail_from_exception, exception_guardrail_guidance
-                nonlocal input_guardrail_exception
                 local_result = None
                 try:
                     async with AsyncExitStack() as mcp_stack:
@@ -542,6 +540,7 @@ def run_stream_with_guardrails(
                 # Rotate run id so retry placeholder ids cannot collide with the
                 # failed attempt's preserved messages during deduplication.
                 current_agent_run_id = f"agent_run_{uuid.uuid4().hex}"
+                session.reset_current_agent()
                 input_items = []
                 continue
             except asyncio.CancelledError:

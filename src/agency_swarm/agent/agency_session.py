@@ -184,6 +184,10 @@ class AgencySession(SessionABC):
         """Run identifier stamped onto items persisted by this session."""
         return self._agent_run_id
 
+    def reset_current_agent(self) -> None:
+        """Reset attribution to the starting agent before a guardrail retry."""
+        self._current_agent_name = self._agent.name
+
     @property
     def model_new_items(self) -> list[TResponseInputItem]:
         """Sanitized view of this run's new input items (what the model should see)."""
