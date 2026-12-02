@@ -65,7 +65,7 @@ def test_client_config_extra_args_context_management_none_clears_default_without
     "target_model",
     [
         "gpt-4o",
-        "gpt-5.4-mini",
+        "gpt-5-mini",
         "anthropic/claude-sonnet-4",
     ],
 )
