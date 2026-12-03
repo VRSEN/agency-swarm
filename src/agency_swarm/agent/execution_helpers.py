@@ -98,9 +98,6 @@ async def perform_single_run(
     return result
 
 
-# perform_streamed_run moved to execution_streaming.py
-
-
 async def run_with_guardrails(
     *,
     agent: "Agent",
@@ -157,6 +154,7 @@ async def run_with_guardrails(
             attempts_remaining -= 1
             # Retry with no new input: the session replays the store slice, which
             # now includes the persisted guardrail feedback.
+            session.reset_current_agent()
             input_items = []
             continue
         except InputGuardrailTripwireTriggered as e:
