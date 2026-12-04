@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agency_swarm.integrations.fastapi_utils import file_handler
+
 
 @pytest.mark.asyncio
 async def test_download_file_cleans_up_tmp_on_http_error(tmp_path: Path) -> None:
@@ -253,8 +255,6 @@ async def test_download_file_long_filename_does_not_crash(tmp_path: Path) -> Non
 @pytest.mark.parametrize("send_length", [True, False], ids=["content-length", "no-content-length"])
 async def test_download_file_refuses_oversized_file(send_length: bool, tmp_path: Path) -> None:
     """A download past the size cap must fail and leave no file behind."""
-    import agency_swarm.integrations.fastapi_utils.file_handler as fh
-
     payload = b"x" * 64
 
     class Handler(BaseHTTPRequestHandler):
@@ -277,10 +277,10 @@ async def test_download_file_refuses_oversized_file(send_length: bool, tmp_path:
     try:
         url = f"http://127.0.0.1:{server.server_port}/big.pdf"
         with pytest.raises(ValueError, match="size limit"):
-            await fh.download_file(url, "big.pdf", str(tmp_path), max_bytes=16)
+            await file_handler.download_file(url, "big.pdf", str(tmp_path), max_bytes=16)
         assert list(tmp_path.iterdir()) == []
 
-        result = await fh.download_file(url, "big.pdf", str(tmp_path), max_bytes=len(payload))
+        result = await file_handler.download_file(url, "big.pdf", str(tmp_path), max_bytes=len(payload))
         assert Path(result).read_bytes() == payload
     finally:
         server.shutdown()
@@ -288,6 +288,4 @@ async def test_download_file_refuses_oversized_file(send_length: bool, tmp_path:
 
 
 def test_download_size_cap_default_matches_openai_upload_limit() -> None:
-    import agency_swarm.integrations.fastapi_utils.file_handler as fh
-
-    assert fh.MAX_REMOTE_FILE_BYTES == 512 * 1024 * 1024
+    assert file_handler.MAX_REMOTE_FILE_BYTES == 512 * 1024 * 1024
