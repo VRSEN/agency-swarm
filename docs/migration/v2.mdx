@@ -27,6 +27,7 @@ pip install --pre "agency-swarm==2.0.0b1"
 | Calls the OpenAI or MCP SDKs directly | [Dependencies](#dependencies) |
 | Uses LiteLLM models | [LiteLLM](#litellm) |
 | Imports `Runner` from `agents` | [Runner](#runner) |
+| Imports `function_tool` from `agents`, sets `tool_error_formatter`, saves `RunState` checkpoints, or uses Agents SDK sandboxes, Codex, or custom `TraceProvider` | [Agents SDK changes](#agents-sdk-changes) |
 | Passes a custom `callback_handler` or `oauth_registry` for MCP OAuth | [OAuth callbacks](#oauth-callbacks) |
 | Starts a server or a browser demo | [Server and demo hosts](#server-and-demo-hosts) |
 | Sets `OPENAI_BASE_URL` to an endpoint that is not OpenAI | [OpenAI traces](#openai-traces) |
@@ -143,7 +144,7 @@ If your project pins any of these packages, raise the pins to these ranges:
 | `fastapi` | `>=0.141` |
 | `httpx2` | `>=2.13,<3` (replaces `httpx`) |
 
-Agency Swarm pins the OpenAI Agents SDK (`openai-agents`) to one exact version, now 0.22.3. Do not pin a different one in your project.
+Agency Swarm pins the OpenAI Agents SDK (`openai-agents`) to one exact version, now 0.26.0. Do not pin a different one in your project.
 
 If your code calls the OpenAI or MCP SDKs directly, read their own migration notes too.
 
@@ -197,6 +198,49 @@ from agency_swarm import (
     run_state_to_json,
 )
 ```
+
+## Agents SDK changes
+
+Agency Swarm 2.0 pins the OpenAI Agents SDK to `0.26.0`. Most agencies need no change. Open the case that matches yours:
+
+<AccordionGroup>
+<Accordion title="You import function_tool from agents">
+Import `function_tool` from `agency_swarm` instead:
+
+<CodeGroup>
+```python Before
+from agents import function_tool
+```
+
+```python After
+from agency_swarm import function_tool
+```
+</CodeGroup>
+
+Starting in SDK 0.23, `agents.function_tool` hides Python exception text from the model and returns `"An error occurred while running the tool."`. Agency Swarm's `@agency_swarm.function_tool`, `BaseTool`, and `ToolFactory.from_mcp()` still return the exception message so models can fix bad inputs and try again.
+
+If you keep `agents.function_tool`, pass a custom `failure_error_function` or set `RunConfig(tool_error_formatter=...)`.
+</Accordion>
+
+<Accordion title="You pass a custom tool_error_formatter in RunConfig">
+SDK 0.24 added `kind="tool_exception"` (with an optional `error` field) to `ToolErrorFormatterArgs`, and Agency Swarm tools now call `RunConfig.tool_error_formatter`.
+
+If your formatter assumes every non-rejection is a missing tool, handle `"tool_exception"` or return `None` to keep the default error message.
+</Accordion>
+
+<Accordion title="You save and restore RunState checkpoints">
+SDK 0.24 moved `RunState` serialization to schema `1.21`, and SDK 0.25 moved it to schema `1.22`. Saved graphs where two non-root agents share a name and differ only by hook instance attributes are now rejected, and Pydantic run contexts keep defaults and in-place edits.
+
+Finish in-flight runs saved on older SDKs before you upgrade. Give every agent a unique name in new durable runs, and upgrade checkpoint readers before writers because older SDKs cannot read schema `1.21` or `1.22`.
+</Accordion>
+
+<Accordion title="You use Agents SDK sandboxes, Realtime tracing, Codex, or compaction sessions directly">
+- Docker sandbox mounts: SDK 0.26 rejects `InContainerMountStrategy` (including read-only mounts), privileged containers, and containers with added capabilities. Switch to `DockerVolumeMountStrategy` (or mount on the Docker host with a trusted `SandboxPathGrant`) and start a fresh sandbox session. SDK 0.25 also removed the beta Runloop sandbox provider, so move those workloads to another supported provider such as Modal.
+- Custom `TraceProvider` with Realtime: SDK 0.26 makes Realtime check `TraceProvider.is_disabled()`, which defaults to `True` on custom subclasses. Override `is_disabled()` to return the same state tracked by `set_disabled()` so server traces stay on. The built-in provider already does this.
+- Local images in the experimental Codex tool: SDK 0.26 no longer lets a model-supplied file path open a local image. Pass named grants with `image_attachments={"diagram": "/abs/path/to/diagram.png"}` and pass `"diagram"` as the `local_image` path.
+- Direct `OpenAIResponsesCompactionSession`: SDK 0.25 changed the default compaction model from `gpt-4.1` to `gpt-6-luna`. Pass `model="gpt-4.1"` if you construct `OpenAIResponsesCompactionSession` directly and want the earlier default.
+</Accordion>
+</AccordionGroup>
 
 ## OAuth callbacks
 
