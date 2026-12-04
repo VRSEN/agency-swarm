@@ -2,6 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1153,3 +1159,170 @@ def test_build_persistence_key_separates_custom_storage(tmp_path: Path) -> None:
     key_b = _build_persistence_key(MCPServerOAuthClient(server_b), "user-a")
 
     assert key_a != key_b
+
+
+def test_atexit_shutdown_closes_stdio_mcp_server_without_error(tmp_path: Path) -> None:
+    server_script = tmp_path / "tiny_stdio_server.py"
+    server_script.write_text(
+        "from fastmcp import FastMCP\n"
+        "mcp = FastMCP('tiny')\n"
+        "@mcp.tool\n"
+        "def add(a: int, b: int) -> int:\n"
+        "    return a + b\n"
+        "mcp.run(transport='stdio', show_banner=False)\n",
+        encoding="utf-8",
+    )
+    runner_script = (
+        "import logging, sys\n"
+        "logging.basicConfig(level=logging.WARNING, stream=sys.stderr, format='%(levelname)s %(name)s: %(message)s')\n"
+        "from agents.mcp import MCPServerStdio\n"
+        "from agency_swarm import Agency, Agent\n"
+        f"srv = MCPServerStdio(name='tiny', params={{'command': sys.executable, 'args': [{str(server_script)!r}]}})\n"
+        "agent = Agent(name='A', instructions='test', mcp_servers=[srv])\n"
+        "Agency(agent)\n"
+        "print('tools:', [t.name for t in agent.tools], flush=True)\n"
+    )
+    env = {
+        **os.environ,
+        "OPENAI_API_KEY": "sk-test-no-network",
+        "OPENAI_AGENTS_DISABLE_TRACING": "1",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-c", runner_script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    combined = proc.stdout + "\n" + proc.stderr
+    assert proc.returncode == 0, combined
+    assert "tools: ['add']" in proc.stdout, combined
+    assert "Error during MCP server" not in combined, combined
+    assert "cannot schedule new futures after interpreter shutdown" not in combined, combined
+
+
+def _pid_is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+@pytest.mark.asyncio
+async def test_cleanup_timeout_cancels_stuck_stdio_server_and_keeps_other_servers_working(tmp_path: Path) -> None:
+    from agents.mcp import MCPServerStdio
+
+    pid_file = tmp_path / "hang_child.pid"
+    hang_script = tmp_path / "hang_stdio_server.py"
+    hang_script.write_text(
+        "import os, sys, time\nopen(sys.argv[1], 'w', encoding='utf-8').write(str(os.getpid()))\ntime.sleep(60)\n",
+        encoding="utf-8",
+    )
+
+    manager = PersistentMCPServerManager()
+    manager._timeouts["cleanup"] = 0.2
+    hang_server = MCPServerStdio(
+        name="hang",
+        params={"command": sys.executable, "args": [str(hang_script), str(pid_file)]},
+        client_session_timeout_seconds=60.0,
+    )
+    healthy = _DummyServer("healthy")
+    orig_connect_timeout_for = manager._connect_timeout_for
+    manager._connect_timeout_for = lambda srv: None if srv is hang_server else orig_connect_timeout_for(srv)
+
+    manager.register(hang_server, key="hang::stuck")
+    manager.register(healthy, key="healthy")
+    await manager.ensure_connected(healthy)
+
+    hang_state = manager._ensure_binding(hang_server)
+    connect_fut = manager._submit_connect(hang_state)
+
+    deadline = time.monotonic() + 10.0
+    while not pid_file.exists() and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    assert pid_file.exists(), "hanging stdio server never started"
+    child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+
+    try:
+        await manager.unregister_keys_ending_with("::stuck")
+
+        assert manager.get("hang::stuck") is None
+        assert connect_fut.done()
+
+        kill_deadline = time.monotonic() + 3.0
+        while _pid_is_alive(child_pid) and time.monotonic() < kill_deadline:
+            await asyncio.sleep(0.05)
+        assert not _pid_is_alive(child_pid), f"stuck stdio server pid {child_pid} still alive after cleanup timeout"
+
+        # Other registered servers keep working.
+        assert manager.get("healthy") is healthy
+        assert healthy.session is not None
+        healthy_proxy = LoopAffineAsyncProxy(healthy, manager)
+        assert await healthy_proxy.connect() is None
+    finally:
+        if _pid_is_alive(child_pid):
+            os.kill(child_pid, signal.SIGKILL)
+        await manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_unregister_keys_ending_with_cancels_busy_request_scoped_driver() -> None:
+    connect_started = threading.Event()
+    connect_cancelled = False
+
+    class _BusyOAuthClient(MCPServerOAuthClient):
+        async def connect(self) -> None:
+            nonlocal connect_cancelled
+            connect_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                connect_cancelled = True
+                raise
+
+        async def list_tools(self, run_context: object | None = None) -> list[Any]:
+            return []
+
+        async def cleanup(self) -> None:
+            self.session = None
+
+    manager = PersistentMCPServerManager()
+    manager._timeouts["cleanup"] = 0.05
+    busy_server = _BusyOAuthClient(MCPServerOAuth(url="http://localhost:8001/mcp", name="busy"))
+    healthy = _DummyServer("healthy")
+
+    key = "busy::oauth::url::user::store::request_suffix"
+    manager.register(busy_server, key=key)
+    manager.register(healthy, key="healthy")
+    await manager.ensure_connected(healthy)
+
+    busy_proxy = LoopAffineAsyncProxy(busy_server, manager)
+    call_task = asyncio.create_task(busy_proxy.list_tools())
+
+    try:
+        deadline = time.monotonic() + 5.0
+        while not connect_started.is_set() and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        assert connect_started.is_set(), "busy OAuth connect never started"
+
+        await manager.unregister_keys_ending_with("::request_suffix")
+
+        assert manager.get(key) is None
+        assert connect_cancelled is True
+        with pytest.raises((RuntimeError, asyncio.CancelledError)):
+            await asyncio.wait_for(call_task, timeout=2.0)
+
+        assert manager.get("healthy") is healthy
+        assert healthy.session is not None
+    finally:
+        if not call_task.done():
+            call_task.cancel()
+            try:
+                await call_task
+            except BaseException:
+                pass
+        await manager.shutdown()
