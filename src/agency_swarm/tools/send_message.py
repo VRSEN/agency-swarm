@@ -642,7 +642,3 @@ class Handoff:
 
             handoff_object.input_filter = message_filter
         return handoff_object
-
-
-class SendMessageHandoff(Handoff):
-    """Deprecated alias for `Handoff`. Prefer `Handoff`."""

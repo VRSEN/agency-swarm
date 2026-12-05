@@ -107,7 +107,7 @@ class RealtimeAgency:
         if not original_handoffs:
             if getattr(runtime_state, "send_message_tools", {}):
                 raise ValueError(
-                    f"RealtimeAgency requires communication flows to be modeled with SendMessageHandoff. "
+                    f"RealtimeAgency requires communication flows to be modeled with Handoff. "
                     f"Agent '{source_agent.name}' has send_message tools but no handoffs."
                 )
             return []

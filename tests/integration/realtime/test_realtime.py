@@ -8,7 +8,6 @@ from agency_swarm.agent.constants import AGENT_XAI_REALTIME_VOICES
 from agency_swarm.agent.run_context import get_agency_user_context_store
 from agency_swarm.context import MasterContext
 from agency_swarm.integrations import run_realtime
-from agency_swarm.tools import SendMessageHandoff
 from agency_swarm.utils.thread import ThreadManager
 
 
@@ -19,7 +18,7 @@ def _build_simple_realtime_agency() -> Agency:
     return Agency(
         concierge,
         communication_flows=[
-            (concierge > billing, SendMessageHandoff),
+            (concierge > billing, Handoff),
         ],
     )
 
