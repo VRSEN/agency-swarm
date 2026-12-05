@@ -1,6 +1,5 @@
 # --- Agency visualization and demo methods ---
 import logging
-import warnings
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
@@ -133,16 +132,6 @@ def get_metadata(agency: "Agency", include_tools: bool = True) -> dict[str, Any]
     agency_data = get_agency_graph(agency, include_tools)
     agency_data["metadata"] = _build_agency_metadata(agency)
     return agency_data
-
-
-def get_agency_structure(agency: "Agency", include_tools: bool = True) -> dict[str, Any]:
-    """Deprecated: use get_agency_graph instead."""
-    warnings.warn(
-        "get_agency_structure is deprecated; use get_agency_graph instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return get_agency_graph(agency, include_tools)
 
 
 def visualize(

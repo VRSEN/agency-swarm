@@ -5,7 +5,6 @@ import copy
 import logging
 import os
 import threading
-import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -548,15 +547,6 @@ class Agency:
         from .visualization import get_metadata
 
         return get_metadata(self, include_tools)
-
-    def get_agency_structure(self, include_tools: bool = True) -> dict[str, Any]:
-        """Deprecated: use get_agency_graph instead."""
-        warnings.warn(
-            "get_agency_structure is deprecated; use get_agency_graph instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.get_agency_graph(include_tools)
 
     def visualize(
         self,
