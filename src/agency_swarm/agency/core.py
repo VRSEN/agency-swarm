@@ -24,10 +24,7 @@ from agency_swarm.tools.mcp_manager import (
 from agency_swarm.utils.files import get_external_caller_directory
 from agency_swarm.utils.thread import ThreadLoadCallback, ThreadManager, ThreadSaveCallback
 
-from .flow_compat import (
-    CommunicationFlowEntry,
-    normalize_parse_agent_flows_result as _normalize_parse_agent_flows_result,
-)
+from .flow_compat import CommunicationFlowEntry
 from .helpers import assign_random_agent_voices, read_instructions, run_fastapi as run_fastapi_helper
 from .setup import (
     apply_shared_resources,
@@ -184,7 +181,7 @@ class Agency:
                 _derived_communication_flows,
                 _communication_tool_classes,
                 _default_communication_tool_pairs,
-            ) = _normalize_parse_agent_flows_result(parse_agent_flows(self, communication_flows or []))
+            ) = parse_agent_flows(self, communication_flows or [])
         else:
             raise ValueError(
                 "Agency structure not defined. Provide entry point agents as positional arguments and/or "
