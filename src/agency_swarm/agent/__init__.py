@@ -9,7 +9,6 @@ from .execution import Execution
 from .initialization import (
     apply_framework_defaults,
     normalize_agent_tool_definitions,
-    normalize_input_guardrail_error_kwargs,
     normalize_openrouter_model,
     separate_kwargs,
     setup_file_manager,
@@ -31,7 +30,6 @@ __all__ = [
     # Initialization functions
     "apply_framework_defaults",
     "normalize_agent_tool_definitions",
-    "normalize_input_guardrail_error_kwargs",
     "normalize_openrouter_model",
     "separate_kwargs",
     "setup_file_manager",
