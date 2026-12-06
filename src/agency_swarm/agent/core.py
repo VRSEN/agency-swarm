@@ -172,8 +172,6 @@ class Agent(BaseAgent[MasterContext]):
             conversation_starters (list[str] | None): Conversation starters for this agent.
             quick_replies (list[str] | None): Additional first-message prompts eligible for cache replay.
             cache_conversation_starters (bool): Enable cached conversation starters from .agency_swarm.
-            send_message_tool_class (type | None): DEPRECATED. Configure SendMessage tool classes via
-                `communication_flows` on `Agency` instead of setting this per agent.
             include_search_results (bool): Include search results in FileSearchTool output for citation extraction.
                 Defaults to False.
             include_web_search_sources (bool): Include source URLs from `WebSearchTool` calls.
@@ -268,7 +266,6 @@ class Agent(BaseAgent[MasterContext]):
         self.quick_replies = _validate_quick_replies(quick_replies)
         cache_enabled = current_agent_params.get("cache_conversation_starters", False)
         self.cache_conversation_starters = _validate_cache_conversation_starters(cache_enabled)
-        self.send_message_tool_class = current_agent_params.get("send_message_tool_class")
         self.include_search_results = current_agent_params.get("include_search_results", False)
         self.include_web_search_sources = bool(current_agent_params.get("include_web_search_sources", True))
         self.validation_attempts = int(current_agent_params.get("validation_attempts", 1))

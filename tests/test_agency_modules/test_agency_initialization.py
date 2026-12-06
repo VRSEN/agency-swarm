@@ -210,11 +210,11 @@ class _CustomSendMessage(SendMessage):
 
 
 def test_agency_send_message_tool_class_does_not_mutate_agent(mock_agent):
-    """Agency-level SendMessage fallback should not mutate Agent state."""
-    sentinel = object()
-    mock_agent.send_message_tool_class = sentinel
-    Agency(mock_agent, send_message_tool_class=_CustomSendMessage)
-    assert mock_agent.send_message_tool_class is sentinel
+    """Agency-level SendMessage fallback should stay on Agency and not attach to Agent."""
+    assert not hasattr(mock_agent, "send_message_tool_class")
+    agency = Agency(mock_agent, send_message_tool_class=_CustomSendMessage)
+    assert agency.send_message_tool_class is _CustomSendMessage
+    assert not hasattr(mock_agent, "send_message_tool_class")
 
 
 def test_agency_warmup_failure_does_not_abort_initialization(tmp_path, monkeypatch) -> None:
