@@ -79,8 +79,3 @@ class AgencyContext:
         if subagents:
             for agent in subagents.values():
                 self.runtime_state.subagents[agent.name.lower()] = agent
-
-    @property
-    def subagents(self) -> dict[str, "Agent"]:
-        """Retained for backward compatibility."""
-        return {agent.name: agent for agent in self.runtime_state.subagents.values()}

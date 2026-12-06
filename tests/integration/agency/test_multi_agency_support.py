@@ -179,15 +179,16 @@ class TestMultiAgencySupport:
         context1 = agency1.get_agent_context("SharedAgent")
         context2 = agency2.get_agent_context("SharedAgent")
 
-        # Each agency should have different subagents
-        subagents1 = context1.subagents
-        subagents2 = context2.subagents
+        # Each agency should have different subagents on runtime_state
+        assert not hasattr(context1, "subagents")
+        subagents1 = context1.runtime_state.subagents
+        subagents2 = context2.runtime_state.subagents
 
         # Verify subagent isolation
-        assert "Assistant1" in subagents1
-        assert "Assistant1" not in subagents2
-        assert "Assistant2" in subagents2
-        assert "Assistant2" not in subagents1
+        assert "assistant1" in subagents1
+        assert "assistant1" not in subagents2
+        assert "assistant2" in subagents2
+        assert "assistant2" not in subagents1
 
     @pytest.mark.asyncio
     async def test_concurrent_agency_operations(self, shared_agent, agency1, agency2):
