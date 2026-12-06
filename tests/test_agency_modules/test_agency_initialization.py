@@ -194,6 +194,15 @@ def test_agency_rejects_global_model(mock_agent):
         Agency(mock_agent, model="gpt-4o")
 
 
+def test_agency_rejects_user_context(mock_agent):
+    """Removed agency-level user_context parameter and attribute fail fast."""
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'user_context'"):
+        Agency(mock_agent, user_context={"plan": "pro"})
+
+    agency = Agency(mock_agent)
+    assert not hasattr(agency, "user_context")
+
+
 class _CustomSendMessage(SendMessage):
     pass
 

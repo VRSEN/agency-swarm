@@ -15,7 +15,6 @@ from agents import RunConfig, RunHooks, RunResult, TResponseInputItem
 
 from agency_swarm.agent.core import Agent
 from agency_swarm.agent.execution_streaming import StreamingRunResponse
-from agency_swarm.agent.run_context import get_agency_user_context_store
 from agency_swarm.hooks import CompositeRunHooks
 from agency_swarm.tools.mcp_manager import attach_persistent_mcp_servers
 
@@ -138,20 +137,14 @@ def _build_user_message_with_recipient_reminder(
 _NO_OAUTH_CONTEXT = object()
 
 
-def _set_attach_oauth_user_context(agency: "Agency", context_override: dict[str, Any] | None) -> str | None | object:
+def _set_attach_oauth_user_context(context_override: dict[str, Any] | None) -> str | None | object:
     """Set OAuth user context before persistent MCP attachment and return the previous value."""
     try:
         from agency_swarm.mcp.oauth import get_oauth_user_id, set_oauth_user_id
     except ImportError:
         return _NO_OAUTH_CONTEXT
 
-    base_user_context = get_agency_user_context_store(agency)
-    if base_user_context is not None:
-        merged_user_context = {**base_user_context, **context_override} if context_override else base_user_context
-        user_id = merged_user_context.get("user_id")
-    else:
-        user_id = None
-
+    user_id = context_override.get("user_id") if context_override else None
     previous_user_id = get_oauth_user_id()
     set_oauth_user_id(user_id if isinstance(user_id, str) else None)
     return previous_user_id
@@ -233,7 +226,7 @@ async def get_response(
     agency_context = agency_context_override or get_agent_context(agency, target_agent.name)
 
     # On handoffs all servers need to be initialized to be used
-    previous_oauth_user_id = _set_attach_oauth_user_context(agency, context_override)
+    previous_oauth_user_id = _set_attach_oauth_user_context(context_override)
     try:
         await attach_persistent_mcp_servers(agency)
         message_for_call: str | list[TResponseInputItem] = message
@@ -379,7 +372,7 @@ def get_response_stream(
 
                 agency_context = agency_context_override or get_agent_context(agency, target_agent.name)
 
-                previous_oauth_user_id = _set_attach_oauth_user_context(agency, enhanced_context)
+                previous_oauth_user_id = _set_attach_oauth_user_context(enhanced_context)
                 try:
                     await attach_persistent_mcp_servers(agency)
                     message_for_call: str | list[TResponseInputItem] = message

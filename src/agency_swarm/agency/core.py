@@ -33,7 +33,6 @@ from .setup import (
     parse_agent_flows,
     register_all_agents_and_set_entry_points,
 )
-from .user_context import deprecated_user_context, warn_agency_user_context_init_deprecated
 
 if TYPE_CHECKING:
     from agency_swarm.agent.context_types import AgentRuntimeState
@@ -78,7 +77,6 @@ class Agency:
         thread_manager (ThreadManager): The manager responsible for handling conversation threads.
         persistence_hooks (PersistenceHooks | None): Optional hooks for loading/saving thread state.
         shared_instructions (str | None): Optional instructions prepended to every agent's system prompt.
-        user_context (dict[str, Any]): Deprecated initial context seed. Use per-run `context_override` instead.
         send_message_tool_class (type | None): Optional fallback SendMessage tool class when no
             flow-specific tool is provided.
     """
@@ -93,12 +91,9 @@ class Agency:
     shared_files_folder: str | None  # Folder path containing files for all agents
     shared_mcp_servers: list[Any] | None  # MCP servers shared across all agents
     oauth_token_path: str | None  # Base directory for OAuth token storage
-    _initial_user_context: dict[str, Any]  # Deprecated initial context seed for MasterContext
     send_message_tool_class: type | None  # Fallback SendMessage tool class when flows have no override
 
     _agent_runtime_state: dict[str, "AgentRuntimeState"]
-
-    user_context = deprecated_user_context  # Deprecated; pass per-run context with `context_override`
 
     # Communication tool class mappings for agent-to-agent specific tools
     _communication_tool_classes: dict[tuple[str, str], list[type]]  # (sender_name, receiver_name) -> tool_classes
@@ -117,7 +112,6 @@ class Agency:
         send_message_tool_class: type | None = None,
         load_threads_callback: ThreadLoadCallback | None = None,
         save_threads_callback: ThreadSaveCallback | None = None,
-        user_context: dict[str, Any] | None = None,
         randomize_agent_voices: bool = False,
         voice_random_seed: int | None = None,
         oauth_token_path: str | None = None,
@@ -153,8 +147,6 @@ class Agency:
                 a tool via `communication_flows`. Prefer per-flow configuration.
             load_threads_callback (ThreadLoadCallback | None, optional): Callable to load conversation threads.
             save_threads_callback (ThreadSaveCallback | None, optional): Callable to save conversation threads.
-            user_context (dict[str, Any] | None, optional): Deprecated. Pass per-run context with
-                `get_response(..., context_override=...)` instead.
             randomize_agent_voices (bool, optional): Assign deterministic random realtime voices from the selected
                 provider's supported pool to agents that do not explicitly set `voice`. A realtime session keeps
                 one voice from start to finish, so only the entry agent's voice is heard on a call.
@@ -199,9 +191,6 @@ class Agency:
                 self.shared_instructions = shared_instructions
         else:
             self.shared_instructions = ""
-        if user_context is not None:
-            warn_agency_user_context_init_deprecated()
-        self._initial_user_context = user_context or {}
         self.send_message_tool_class = send_message_tool_class
         self.shared_tools = shared_tools
         self.shared_tools_folder = shared_tools_folder

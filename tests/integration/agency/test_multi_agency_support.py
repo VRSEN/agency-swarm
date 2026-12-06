@@ -70,15 +70,12 @@ def agency1(shared_agent):
     """Create the first agency."""
     assistant1 = Agent(name="Assistant1", instructions="You are Assistant1 in Agency1")
 
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(
-            shared_agent,
-            assistant1,
-            communication_flows=[shared_agent > assistant1],
-            name="Agency1",
-            user_context={"agency_name": "Agency1", "test_data": "agency1_data"},
-        )
-    return agency
+    return Agency(
+        shared_agent,
+        assistant1,
+        communication_flows=[shared_agent > assistant1],
+        name="Agency1",
+    )
 
 
 @pytest.fixture
@@ -86,15 +83,12 @@ def agency2(shared_agent):
     """Create the second agency using the same shared agent."""
     assistant2 = Agent(name="Assistant2", instructions="You are Assistant2 in Agency2")
 
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(
-            shared_agent,
-            assistant2,
-            communication_flows=[shared_agent > assistant2],
-            name="Agency2",
-            user_context={"agency_name": "Agency2", "test_data": "agency2_data"},
-        )
-    return agency
+    return Agency(
+        shared_agent,
+        assistant2,
+        communication_flows=[shared_agent > assistant2],
+        name="Agency2",
+    )
 
 
 class TestMultiAgencySupport:
@@ -149,19 +143,32 @@ class TestMultiAgencySupport:
     async def test_context_isolation_between_agencies(self, shared_agent, agency1, agency2):
         """Test that MasterContext is isolated between agencies."""
         # Set values in agency1
-        await agency1.get_response("Use SharedStateTool to set test_value to 'agency1_secret'")
+        set_response1 = await agency1.get_response(
+            "Use SharedStateTool to set test_value to 'agency1_secret'",
+            context_override={"agency_name": "Agency1"},
+        )
+        agency1_context = set_response1.context_wrapper.context.user_context
 
         # Get value in agency2 - should not see agency1's value
-        response2 = await agency2.get_response("Use SharedStateTool to get the current test_value")
+        response2 = await agency2.get_response(
+            "Use SharedStateTool to get the current test_value",
+            context_override={"agency_name": "Agency2"},
+        )
 
         # The value should be isolated - agency2 shouldn't see agency1's value
         _assert_tool_output_excludes(response2, "agency1_secret")
 
         # Set different value in agency2
-        await agency2.get_response("Use SharedStateTool to set test_value to 'agency2_secret'")
+        await agency2.get_response(
+            "Use SharedStateTool to set test_value to 'agency2_secret'",
+            context_override={"agency_name": "Agency2"},
+        )
 
-        # Verify agency1 still has its own value
-        response1 = await agency1.get_response("Use SharedStateTool to get the current test_value")
+        # Verify agency1's carried context still has its own value
+        response1 = await agency1.get_response(
+            "Use SharedStateTool to get the current test_value",
+            context_override=agency1_context,
+        )
         _assert_tool_output_contains(response1, "agency1_secret")
         _assert_tool_output_excludes(response1, "agency2_secret")
 
@@ -183,20 +190,6 @@ class TestMultiAgencySupport:
         assert "Assistant2" not in subagents1
 
     @pytest.mark.asyncio
-    async def test_user_context_isolation(self, shared_agent, agency1, agency2):
-        """Test that user context is isolated between agencies (deprecated path kept working)."""
-        # Verify each agency has its own user context
-        with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-            assert agency1.user_context["agency_name"] == "Agency1"
-            assert agency1.user_context["test_data"] == "agency1_data"
-
-            assert agency2.user_context["agency_name"] == "Agency2"
-            assert agency2.user_context["test_data"] == "agency2_data"
-
-            # User contexts should be different
-            assert agency1.user_context != agency2.user_context
-
-    @pytest.mark.asyncio
     async def test_concurrent_agency_operations(self, shared_agent, agency1, agency2):
         """Test concurrent operations on the same agent from different agencies (now safe with stateless design)."""
         # Run concurrent operations - this should be safe with stateless context passing
@@ -216,31 +209,40 @@ class TestMultiAgencySupport:
         assert response1.final_output is not None
         assert response2.final_output is not None
 
-        # Each context should have its own value without relying on live-model phrasing.
-        with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-            assert agency1.user_context["test_value"] == "concurrent1"
-            assert agency2.user_context["test_value"] == "concurrent2"
+        # Each run context should have its own value without relying on live-model phrasing.
+        assert response1.context_wrapper.context.user_context["test_value"] == "concurrent1"
+        assert response2.context_wrapper.context.user_context["test_value"] == "concurrent2"
 
     @pytest.mark.asyncio
     async def test_streaming_context_isolation(self, shared_agent, agency1, agency2):
         """Test that streaming responses maintain context isolation."""
         # Test streaming from agency1
         events1 = []
-        async for event in agency1.get_response_stream("Use SharedStateTool to set test_value to 'stream1'"):
+        stream1 = agency1.get_response_stream("Use SharedStateTool to set test_value to 'stream1'")
+        async for event in stream1:
             events1.append(event)
 
         # Test streaming from agency2
         events2 = []
-        async for event in agency2.get_response_stream("Use SharedStateTool to set test_value to 'stream2'"):
+        stream2 = agency2.get_response_stream("Use SharedStateTool to set test_value to 'stream2'")
+        async for event in stream2:
             events2.append(event)
 
         # Both streams should complete
         assert len(events1) > 0
         assert len(events2) > 0
+        assert stream1.final_result is not None
+        assert stream2.final_result is not None
 
-        # Verify context isolation after streaming
-        response1 = await agency1.get_response("Use SharedStateTool to get the current test_value")
-        response2 = await agency2.get_response("Use SharedStateTool to get the current test_value")
+        # Verify context isolation after streaming by carrying each stream's run context forward
+        response1 = await agency1.get_response(
+            "Use SharedStateTool to get the current test_value",
+            context_override=stream1.final_result.context_wrapper.context.user_context,
+        )
+        response2 = await agency2.get_response(
+            "Use SharedStateTool to get the current test_value",
+            context_override=stream2.final_result.context_wrapper.context.user_context,
+        )
 
         # Should have different values
         outputs1 = _tool_outputs(response1)
