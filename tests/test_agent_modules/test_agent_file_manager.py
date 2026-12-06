@@ -300,7 +300,7 @@ class TestAgentFileManager:
         with pytest.raises(AgentsException, match="ingestion failed"):
             file_manager.upload_file(str(local_file))
 
-    def test_file_sync_wait_for_vector_store_file_ready_handles_not_found(self):
+    def test_file_sync_wait_for_vector_store_files_ready_handles_not_found(self):
         """FileSync polling handles initial NotFound and completes when status ready."""
 
         mock_agent = Mock()
@@ -319,9 +319,10 @@ class TestAgentFileManager:
         ]
 
         sync = FileSync(mock_agent)
+        assert not hasattr(sync, "wait_for_vector_store_file_ready")
 
         with patch.object(sync, "_sleep") as mock_sleep:
-            sync.wait_for_vector_store_file_ready(vector_store_id="vs123", file_id="file456", timeout_seconds=5.0)
+            sync.wait_for_vector_store_files_ready([("vs123", "file456")], timeout_seconds=5.0)
 
         assert mock_agent.client_sync.vector_stores.files.retrieve.call_count == 3
         assert mock_sleep.call_count == 2
