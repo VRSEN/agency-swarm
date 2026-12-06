@@ -200,7 +200,7 @@ def _persist_run_item_if_needed(
         MessageFormatter.strip_agency_metadata([run_item_obj.to_input_item()])[0],
     )
     if item_dict and isinstance(run_item_obj, MessageOutputItem):
-        single_citation_map = extract_direct_file_annotations([run_item_obj], agent_name=agent.name)
+        single_citation_map = extract_direct_file_annotations([run_item_obj])
         MessageFormatter.add_citations_to_message(run_item_obj, item_dict, single_citation_map, is_streaming=True)
 
     caller_for_event = _resolve_caller_agent(event, sender_name)
@@ -292,9 +292,7 @@ def _persist_streamed_items(
             )
             return
     assistant_messages = [item for item in collected_items if isinstance(item, MessageOutputItem)]
-    citations_by_message = (
-        extract_direct_file_annotations(assistant_messages, agent_name=agent.name) if assistant_messages else {}
-    )
+    citations_by_message = extract_direct_file_annotations(assistant_messages) if assistant_messages else {}
 
     items_to_save: list[TResponseInputItem] = []
     current_agent_name = agent.name

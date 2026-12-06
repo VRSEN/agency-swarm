@@ -82,7 +82,7 @@ class Agency:
 
     agents: dict[str, Agent]
     entry_points: list[Agent]
-    thread_manager: ThreadManager  # Legacy for backward compatibility
+    thread_manager: ThreadManager
     shared_instructions: str | None
     shared_tools: list[Tool | type[BaseTool]] | None  # Tools shared across all agents
     shared_tools_folder: str | None  # Folder path containing tools for all agents

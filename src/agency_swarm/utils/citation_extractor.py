@@ -18,9 +18,7 @@ from openai.types.responses.response_output_text import AnnotationFileCitation, 
 logger = logging.getLogger(__name__)
 
 
-def extract_direct_file_annotations(
-    assistant_messages: list[MessageOutputItem], agent_name: str | None = None
-) -> dict[str, list[dict]]:
+def extract_direct_file_annotations(assistant_messages: list[MessageOutputItem]) -> dict[str, list[dict]]:
     """
     Extract file citations from direct file uploads (annotations in message content).
 
@@ -30,7 +28,6 @@ def extract_direct_file_annotations(
 
     Args:
         assistant_messages: List of MessageOutputItem objects to examine for annotations
-        agent_name: Agent name (kept for compatibility, not used in new implementation)
 
     Returns:
         Dictionary mapping message IDs to their citation data
@@ -115,40 +112,13 @@ def extract_web_search_sources(run_result: RunResult) -> list[str]:
 
 
 def extract_direct_file_citations_from_history(thread_items):
-    """Extract direct file citations from thread conversation history.
-
-    This function now supports both legacy format (synthetic user messages)
-    and new format (citations in message metadata).
-    """
+    """Extract direct file citations from assistant message metadata in thread history."""
     citations = []
 
     for item in thread_items:
-        # New format: Check for citations in message metadata
         if item.get("role") == "assistant" and "citations" in item:
             item_citations = item.get("citations", [])
             citations.extend(item_citations)
-
-        # Legacy format: Check for synthetic user messages with [DIRECT_FILE_CITATIONS]
-        elif item.get("role") == "user" and "[DIRECT_FILE_CITATIONS]" in str(item.get("content", "")):
-            content = item.get("content", "")
-            lines = content.split("\n")
-            current_citation = {}
-
-            for line in lines:
-                line = line.strip()
-                if line.startswith("File ID:"):
-                    current_citation["file_id"] = line.split(":", 1)[1].strip()
-                elif line.startswith("Filename:"):
-                    current_citation["filename"] = line.split(":", 1)[1].strip()
-                elif line.startswith("Text Index:"):
-                    current_citation["index"] = int(line.split(":", 1)[1].strip())
-                elif line.startswith("Type:"):
-                    current_citation["type"] = line.split(":", 1)[1].strip()
-                    # End of citation block
-                    if current_citation:
-                        current_citation["method"] = "direct_file"
-                        citations.append(current_citation.copy())
-                        current_citation = {}
 
     return citations
 
