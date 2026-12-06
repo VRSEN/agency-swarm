@@ -90,7 +90,8 @@ def test_agency_minimal_initialization(mock_agent):
     agency = Agency(mock_agent)
     assert agency.agents == {"MockAgent": mock_agent}
     assert agency.shared_instructions is None or agency.shared_instructions == ""
-    assert agency.persistence_hooks is None
+    assert not hasattr(agency, "persistence_hooks")
+    assert not hasattr(agency_swarm, "PersistenceHooks")
 
 
 def test_agency_initialization_with_flows(mock_agent, mock_agent2):
@@ -108,8 +109,8 @@ def test_agency_initialization_shared_instructions(mock_agent):
     assert agency.shared_instructions == instructions_content
 
 
-def test_agency_initialization_persistence_hooks(mock_agent):
-    """Test Agency initialization with persistence hooks."""
+def test_agency_initialization_thread_callbacks(mock_agent):
+    """Test Agency initialization passes thread callbacks directly to ThreadManager."""
     saved_messages = []
 
     def mock_load_cb():
@@ -119,8 +120,9 @@ def test_agency_initialization_persistence_hooks(mock_agent):
         saved_messages.append(messages)
 
     agency = Agency(mock_agent, load_threads_callback=mock_load_cb, save_threads_callback=mock_save_cb)
-    assert agency.persistence_hooks is not None
-    # The callbacks are passed to ThreadManager and PersistenceHooks, not stored directly
+    assert not hasattr(agency, "persistence_hooks")
+    assert agency.thread_manager._load_threads_callback is mock_load_cb
+    assert agency.thread_manager._save_threads_callback is mock_save_cb
     assert saved_messages == []
 
 

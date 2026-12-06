@@ -61,7 +61,6 @@ class Agency:
 - **`entry_points`** (list[Agent]): Agents designated as entry points for external interaction
 - **`thread_manager`** (ThreadManager): Manager responsible for handling conversation threads
 - **`event_stream_merger`** (EventStreamMerger): Aggregates streaming events from concurrent agent runs
-- **`persistence_hooks`** (PersistenceHooks | None): Optional hooks for loading/saving thread state
 - **`shared_instructions`** (str | None): Instructions prepended to every agent's system prompt
 - **`shared_tools`** (list[Tool] | None): Tool instances or BaseTool classes shared with all agents
 - **`shared_tools_folder`** (str | None): Path to folder containing shared tool files

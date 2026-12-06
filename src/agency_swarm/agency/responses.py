@@ -179,7 +179,7 @@ async def get_response(
 
     This method resolves the target agent, validates if it's a designated entry point
     (logs warning if not), determines the appropriate hooks (user override or agency default
-    persistence hooks), and delegates the actual execution to the target agent's `get_response` method.
+    run hooks), and delegates the actual execution to the target agent's `get_response` method.
 
     Args:
         message (str | list[dict[str, Any]]): The input message for the agent.
@@ -188,7 +188,7 @@ async def get_response(
         context_override (dict[str, Any] | None, optional): Run-scoped context passed into
             `MasterContext.user_context`.
         hooks_override (RunHooks | None, optional): Specific hooks to use for this run, overriding
-                                                   agency-level persistence hooks.
+                                                   agency-level default run hooks.
         run_config (RunConfig | None, optional): Configuration for the agent run.
         file_ids (list[str] | None, optional): Additional file IDs for the agent run.
         additional_instructions (str | None, optional): Additional instructions to be appended to the recipient

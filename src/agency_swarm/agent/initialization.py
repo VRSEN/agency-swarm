@@ -93,8 +93,10 @@ _DEPRECATED_AGENT_KWARGS: dict[str, str] = {
     "reasoning_effort": "Pass `model_settings=ModelSettings(reasoning=Reasoning(effort=...))`.",
     "truncation_strategy": "Pass `model_settings=ModelSettings(truncation=...)`.",
     "parallel_tool_calls": "Pass `model_settings=ModelSettings(parallel_tool_calls=...)`.",
-    "id": "Assistant-ID loading is not supported. Use persistence hooks.",
-    "refresh_from_id": "Assistant-ID loading is not supported. Use persistence hooks.",
+    "id": "Assistant-ID loading is not supported. Use `load_threads_callback` and `save_threads_callback` on `Agency`.",
+    "refresh_from_id": (
+        "Assistant-ID loading is not supported. Use `load_threads_callback` and `save_threads_callback` on `Agency`."
+    ),
     "response_validator": "Use `output_guardrails` and `input_guardrails`.",
     "return_input_guardrail_errors": ("Removed; use `raise_input_guardrail_error` with inverse value semantics."),
     "throw_input_guardrail_error": "Removed; use `raise_input_guardrail_error` instead.",
