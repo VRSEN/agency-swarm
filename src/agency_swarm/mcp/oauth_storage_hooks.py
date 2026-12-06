@@ -8,14 +8,15 @@ the per-user token bucket.
 import logging
 from typing import Any
 
-from agents import RunHooks
+from agents import Agent, RunHooks
+from agents.lifecycle import AgentHookContext
 
 from .oauth import _user_id_context
 
 logger = logging.getLogger(__name__)
 
 
-class OAuthStorageHooks(RunHooks):  # type: ignore[type-arg]
+class OAuthStorageHooks(RunHooks[Any]):
     """RunHooks implementation for OAuth token storage.
 
     Sets the user_id contextvar from MasterContext at the start of each run,
@@ -39,25 +40,21 @@ class OAuthStorageHooks(RunHooks):  # type: ignore[type-arg]
         agency = Agency(
             agent,
             oauth_token_path="./data",
-            user_context={"user_id": "user_123"},
+        )
+        response = await agency.get_response(
+            "List my repositories.",
+            context_override={"user_id": "user_123"},
         )
     """
 
-    def on_run_start(self, *, context: Any, **kwargs: Any) -> None:
-        """Set user_id contextvar from MasterContext at run start."""
-        user_id = context.user_context.get("user_id") if hasattr(context, "user_context") else None
+    async def on_agent_start(self, context: AgentHookContext[Any], agent: Agent[Any]) -> None:
+        """Set user_id contextvar from MasterContext when an agent starts."""
+        run_context = context.context
+        user_id = run_context.user_context.get("user_id") if hasattr(run_context, "user_context") else None
         _user_id_context.set(user_id)
         logger.debug(f"OAuth user_id context set to: {user_id}")
 
-    def on_run_end(self, *, context: Any, result: Any, **kwargs: Any) -> None:
-        """Clear user_id contextvar at run end."""
+    async def on_agent_end(self, context: AgentHookContext[Any], agent: Agent[Any], output: Any) -> None:
+        """Clear user_id contextvar when an agent finishes."""
         _user_id_context.set(None)
         logger.debug("OAuth user_id context cleared")
-
-    async def on_agent_start(self, context: Any, agent: Any) -> None:
-        """Bridge the current Agents SDK hook to the legacy run-start behavior."""
-        self.on_run_start(context=context.context)
-
-    async def on_agent_end(self, context: Any, agent: Any, output: Any) -> None:
-        """Bridge the current Agents SDK hook to the legacy run-end behavior."""
-        self.on_run_end(context=context.context, result=output)
