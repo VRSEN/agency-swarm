@@ -43,7 +43,7 @@ agency.run_fastapi()
 | `return_app` | boolean | `false` | Return the FastAPI app instead of running the server. |
 | `cors_origins` | list | `["*"]` | Allowed CORS origins. When set to `["*"]`, `allow_credentials` is automatically set to `False` for security. |
 | `enable_agui` | boolean | `false` | Enable AG-UI streaming (hides the cancel endpoint). |
-| `enable_logging` | boolean | `false` | Track requests and expose `/get_logs` at the server root. |
+| `enable_logging` | boolean | `false` | Track requests and expose `/get_logs` at the server root. A request is logged to file only when its `x-agency-log-id` header is 1 to 64 letters, digits, `_` or `-`; `/get_logs` returns 400 for any other log ID. |
 | `logs_dir` | string | `"activity-logs"` | Folder for request logs when logging is enabled. |
 | `allowed_local_file_dirs` | list | `None` | Allowlist for local `file_urls`; paths outside the list are rejected. |
 | `enable_realtime` | boolean | `false` | Mount `/<agency_name>/realtime` websocket route(s) in addition to REST endpoints. |
@@ -515,6 +515,8 @@ The response includes `file_ids_map` with the uploaded file IDs:
 ```
 
 When `file_urls` is used, Agency Swarm also prepends a `system` message for that turn that records the original source string for each attached file. That system message is included in `new_messages`, so if your client persists `new_messages` as chat history, later turns will keep the original attachment source URL or local path in model context.
+
+A remote `file_urls` download stops with an error once it passes 512 MB, the OpenAI Files API upload limit.
 
 **Supported filetypes:** `.pdf`, `.jpeg`, `.jpg`, `.gif`, `.png`, `.c`, `.cs`, `.cpp`, `.csv`, `.html`, `.java`, `.json`, `.php`, `.py`, `.rb`, `.css`, `.js`, `.sh`, `.ts`, `.pkl`, `.tar`, `.xlsx`, `.xml`, `.zip`, `.doc`, `.docx`, `.md`, `.pptx`, `.tex`, `.txt`
 

@@ -16,6 +16,10 @@ from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
 
+# Largest remote file a file_urls download accepts. It matches the OpenAI Files API upload
+# limit, so no file the upload could accept is refused here.
+MAX_REMOTE_FILE_BYTES = 512 * 1024 * 1024
+
 
 # ============================================================
 # Public API
@@ -196,13 +200,37 @@ def get_extension_from_filetype(file_path: Path) -> str | None:
     return f".{kind.extension}" if kind else None
 
 
+async def _stream_to_file(url: str, path: Path, max_bytes: int) -> None:
+    """Stream a remote file to ``path``, failing once it passes ``max_bytes``."""
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        ),
+    }
+    size_error = f"Remote file exceeds the {max_bytes}-byte size limit: {url}"
+    async with httpx2.AsyncClient(timeout=30.0) as client:
+        async with client.stream("GET", url, headers=headers) as r:
+            r.raise_for_status()
+            content_length = r.headers.get("content-length")
+            if content_length is not None and content_length.isdigit() and int(content_length) > max_bytes:
+                raise ValueError(size_error)
+            received = 0
+            async with aiofiles.open(path, "wb") as f:
+                async for chunk in r.aiter_bytes():
+                    received += len(chunk)
+                    if received > max_bytes:
+                        raise ValueError(size_error)
+                    await f.write(chunk)
+
+
 def _validate_download_name(name: str) -> str:
     if "/" in name or "\\" in name or ntpath.splitdrive(name)[0]:
         raise ValueError("Remote filename must not contain path components")
     return name
 
 
-async def download_file(url: str, name: str, save_dir: str) -> str:
+async def download_file(url: str, name: str, save_dir: str, max_bytes: int = MAX_REMOTE_FILE_BYTES) -> str:
     validated_name = _validate_download_name(name)
     ext = get_extension_from_name(validated_name) or get_extension_from_url(url)
     base = os.path.splitext(validated_name)[0]
@@ -213,19 +241,8 @@ async def download_file(url: str, name: str, save_dir: str) -> str:
     os.close(tmp_fd)
     tmp_path = Path(tmp_str)
 
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        ),
-    }
     try:
-        async with httpx2.AsyncClient(timeout=30.0) as client:
-            async with client.stream("GET", url, headers=headers) as r:
-                r.raise_for_status()
-                async with aiofiles.open(tmp_path, "wb") as f:
-                    async for chunk in r.aiter_bytes():
-                        await f.write(chunk)
+        await _stream_to_file(url, tmp_path, max_bytes)
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise

@@ -1,10 +1,12 @@
 import json
 import logging
 import os
+import re
 import traceback
 import uuid
 from contextvars import ContextVar
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -12,6 +14,23 @@ from starlette.middleware.base import BaseHTTPMiddleware
 # Context variables for request tracking
 request_id_context: ContextVar[str] = ContextVar("request_id", default="")
 log_to_file_context: ContextVar[bool] = ContextVar("log_to_file", default=False)
+
+# A log id names a file inside the logs directory, so it may hold only safe filename characters.
+LOG_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def resolve_log_file(logs_dir: str, log_id: str) -> Path | None:
+    """Return the log file path for a valid log id, or None when the id is invalid.
+
+    The id must match ``LOG_ID_PATTERN`` and the resolved path must stay inside ``logs_dir``.
+    """
+    if not LOG_ID_PATTERN.fullmatch(log_id):
+        return None
+    base_dir = Path(logs_dir).resolve()
+    log_file = (base_dir / f"{log_id}.jsonl").resolve()
+    if not log_file.is_relative_to(base_dir):
+        return None
+    return log_file
 
 
 class ConsoleFormatter(logging.Formatter):
@@ -84,10 +103,9 @@ class ConditionalFileHandler(logging.Handler):
 
     def emit(self, record):
         if log_to_file_context.get(False):
-            request_id = request_id_context.get("")
-            if request_id:
+            log_file = resolve_log_file(self.logs_dir, request_id_context.get(""))
+            if log_file is not None:
                 try:
-                    log_file = os.path.join(self.logs_dir, f"{request_id}.jsonl")
                     formatted_message = self.format(record)
 
                     with open(log_file, "a", encoding="utf-8") as f:
@@ -126,10 +144,13 @@ def setup_enhanced_logging(logs_dir: str = "activity-logs"):
 
 
 def get_log_id_from_headers(request: Request) -> tuple[str, bool]:
-    """Extract log ID from request headers or generate a new one."""
+    """Extract log ID from request headers or generate a new one.
+
+    A header value that does not match ``LOG_ID_PATTERN`` is ignored, so nothing is logged to file.
+    """
     log_id = request.headers.get("x-agency-log-id")
 
-    if log_id:
+    if log_id and LOG_ID_PATTERN.fullmatch(log_id):
         return log_id, True
 
     return str(uuid.uuid4())[:8], False
@@ -162,7 +183,13 @@ async def get_logs_endpoint_impl(log_id: str, logs_dir: str = "activity-logs"):
                 media_type="application/json",
             )
 
-        log_file = os.path.join(logs_dir, f"{log_id}.jsonl")
+        log_file = resolve_log_file(logs_dir, log_id)
+        if log_file is None:
+            return Response(
+                status_code=400,
+                content='{"error": "Invalid log ID"}',
+                media_type="application/json",
+            )
 
         if not os.path.exists(log_file):
             return Response(
