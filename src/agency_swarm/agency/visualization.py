@@ -171,13 +171,6 @@ def tui(agency: "Agency", show_reasoning: bool | None = None, reload: bool = Tru
     start_tui(agency, show_reasoning=show_reasoning, reload=reload)
 
 
-def terminal_demo(agency: "Agency", show_reasoning: bool | None = None, reload: bool = True) -> None:
-    """
-    Backward-compatible alias for `tui()`.
-    """
-    tui(agency, show_reasoning=show_reasoning, reload=reload)
-
-
 def copilot_demo(
     agency: "Agency",
     host: str = "127.0.0.1",

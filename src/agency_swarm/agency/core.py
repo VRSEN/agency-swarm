@@ -559,13 +559,6 @@ class Agency:
 
         return tui(self, show_reasoning=show_reasoning, reload=reload)
 
-    def terminal_demo(self, show_reasoning: bool | None = None, reload: bool = True) -> None:
-        """
-        Backward-compatible alias for `tui()`.
-        """
-
-        return self.tui(show_reasoning=show_reasoning, reload=reload)
-
     def copilot_demo(
         self,
         host: str = "127.0.0.1",
