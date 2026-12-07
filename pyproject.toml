@@ -54,7 +54,6 @@ dependencies = [
     "watchfiles>=1.0.0,<2.0.0",
     "fastapi>=0.141.0",
     "uvicorn[standard]>=0.35.0",
-    "ag-ui-protocol>=0.1.18,<1",
     "aiofiles>=23.2.1",
     "filetype>=1.2.0",
     "httpx2>=2.13,<3",
@@ -88,7 +87,6 @@ jupyter = ["ipykernel>=6.29.0,<8.0.0", "jupyter_client>=8.0.0,<9.0.0", "nest_asy
 fastapi = [
     "fastapi>=0.141.0",
     "uvicorn[standard]>=0.35.0",
-    "ag-ui-protocol>=0.1.18,<1",
     "aiofiles>=23.2.1",
     "filetype>=1.2.0",
     "httpx2>=2.13,<3",
@@ -108,7 +106,6 @@ dev = [
     "langchain-community>=0.0.20",
     "fastapi>=0.141.1",
     "uvicorn[standard]>=0.53.0",
-    "ag-ui-protocol>=0.1.18,<1",
     "aiofiles>=23.2.1",
     "filetype>=1.2.0",
     "httpx2>=2.13,<3",
@@ -187,7 +184,6 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = [
-    "ag_ui.*",
     "filetype",
     "jsonref",
     "aiofiles",
