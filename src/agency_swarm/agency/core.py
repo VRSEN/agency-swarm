@@ -596,20 +596,6 @@ class Agency:
 
         return self.tui(show_reasoning=show_reasoning, reload=reload)
 
-    def copilot_demo(
-        self,
-        host: str = "127.0.0.1",
-        port: int = 8000,
-        frontend_port: int = 3000,
-        cors_origins: list[str] | None = None,
-    ) -> None:
-        """
-        Run a copilot demo of the agency.
-        """
-        from .visualization import copilot_demo
-
-        return copilot_demo(self, host, port, frontend_port, cors_origins)
-
     def _schedule_starter_cache_warmup(self) -> None:
         if self._starter_cache_warmup_started:
             return

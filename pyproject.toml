@@ -117,14 +117,6 @@ dev = [
 packages = ["src/agency_swarm"]
 exclude = ["**/node_modules/**", "**/.next/**"]
 artifacts = [
-    # Copilot frontend files
-    "ui/demos/copilot/**/*.ts",
-    "ui/demos/copilot/**/*.tsx",
-    "ui/demos/copilot/**/*.css",
-    "ui/demos/copilot/**/*.json",
-    "ui/demos/copilot/**/*.mjs",
-    "ui/demos/copilot/**/*.ico",
-    "ui/demos/copilot/**/*.svg",
     # Pricing data file
     "data/model_prices_and_context_window.json",
 ]
@@ -137,7 +129,6 @@ include = [
     "src/agency_swarm/**/*.py",
     "src/agency_swarm/**/*.ts",
     "src/agency_swarm/ui/templates/**",
-    "src/agency_swarm/ui/demos/copilot/**",
     "src/agency_swarm/data/model_prices_and_context_window.json",
 ]
 exclude = ["**/node_modules/**", "**/.next/**"]

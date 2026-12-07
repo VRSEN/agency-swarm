@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 from agents import FunctionTool
 
 from agency_swarm.ui.demos.agentswarm_cli import start_tui
-from agency_swarm.ui.demos.copilot import CopilotDemoLauncher
 from agency_swarm.ui.generators.html_generator import HTMLVisualizationGenerator
 from agency_swarm.utils.model_utils import get_agent_capabilities
 from agency_swarm.utils.openrouter import get_openrouter_model_name
@@ -187,19 +186,6 @@ def terminal_demo(agency: "Agency", show_reasoning: bool | None = None, reload: 
     Backward-compatible alias for `tui()`.
     """
     tui(agency, show_reasoning=show_reasoning, reload=reload)
-
-
-def copilot_demo(
-    agency: "Agency",
-    host: str = "127.0.0.1",
-    port: int = 8000,
-    frontend_port: int = 3000,
-    cors_origins: list[str] | None = None,
-) -> None:
-    """
-    Run a copilot demo of the agency.
-    """
-    CopilotDemoLauncher.start(agency, host=host, port=port, frontend_port=frontend_port, cors_origins=cors_origins)
 
 
 def _describe_model(model: Any) -> str:

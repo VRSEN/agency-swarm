@@ -30,7 +30,7 @@ from .persistence import (
 
 """Terminal demo launcher.
 
-This module focuses on terminal interaction only. Copilot demo is in _copilot.py.
+This module focuses on terminal interaction only.
 """
 
 
