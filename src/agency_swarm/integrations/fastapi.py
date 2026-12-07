@@ -33,7 +33,6 @@ def run_fastapi(
     app_token_env: str = "APP_TOKEN",
     return_app: bool = False,
     cors_origins: list[str] | None = None,
-    enable_agui: bool = False,
     enable_logging: bool = False,
     logs_dir: str = "activity-logs",
     allowed_local_file_dirs: list[str] | None = None,
@@ -106,7 +105,6 @@ def run_fastapi(
             ActiveRunRegistry,
             exception_handler,
             get_verify_token,
-            make_agui_chat_endpoint,
             make_cancel_endpoint,
             make_logs_endpoint,
             make_metadata_endpoint,
@@ -127,7 +125,6 @@ def run_fastapi(
             BaseRequest,
             CancelRequest,
             LogRequest,
-            RunAgentInputCustom,
             add_agent_validator,
         )
         from .fastapi_utils.tool_endpoints import make_tool_endpoint
@@ -242,52 +239,38 @@ def run_fastapi(
 
             AGENT_INSTANCES: dict[str, Agent] = dict(preview_instance.agents.items())
             AgencyRequest = add_agent_validator(BaseRequest, AGENT_INSTANCES)
-            if enable_agui:
-                app.add_api_route(
-                    f"/{agency_name}/get_response_stream",
-                    make_agui_chat_endpoint(
-                        RunAgentInputCustom,
-                        agency_factory,
-                        verify_token,
-                        allowed_local_dirs=normalized_allowed_dirs,
-                        oauth_config=agency_oauth_config,
-                    ),
-                    methods=["POST"],
-                )
-                endpoints.append(f"/{agency_name}/get_response_stream")
-            else:
-                run_registry = ActiveRunRegistry()
-                app.add_api_route(
-                    f"/{agency_name}/get_response",
-                    make_response_endpoint(
-                        AgencyRequest,
-                        agency_factory,
-                        verify_token,
-                        allowed_local_dirs=normalized_allowed_dirs,
-                        oauth_config=agency_oauth_config,
-                    ),
-                    methods=["POST"],
-                )
-                app.add_api_route(
-                    f"/{agency_name}/get_response_stream",
-                    make_stream_endpoint(
-                        AgencyRequest,
-                        agency_factory,
-                        verify_token,
-                        run_registry,
-                        allowed_local_dirs=normalized_allowed_dirs,
-                        oauth_config=agency_oauth_config,
-                    ),
-                    methods=["POST"],
-                )
-                app.add_api_route(
-                    f"/{agency_name}/cancel_response_stream",
-                    make_cancel_endpoint(CancelRequest, verify_token, run_registry),
-                    methods=["POST"],
-                )
-                endpoints.append(f"/{agency_name}/get_response")
-                endpoints.append(f"/{agency_name}/get_response_stream")
-                endpoints.append(f"/{agency_name}/cancel_response_stream")
+            run_registry = ActiveRunRegistry()
+            app.add_api_route(
+                f"/{agency_name}/get_response",
+                make_response_endpoint(
+                    AgencyRequest,
+                    agency_factory,
+                    verify_token,
+                    allowed_local_dirs=normalized_allowed_dirs,
+                    oauth_config=agency_oauth_config,
+                ),
+                methods=["POST"],
+            )
+            app.add_api_route(
+                f"/{agency_name}/get_response_stream",
+                make_stream_endpoint(
+                    AgencyRequest,
+                    agency_factory,
+                    verify_token,
+                    run_registry,
+                    allowed_local_dirs=normalized_allowed_dirs,
+                    oauth_config=agency_oauth_config,
+                ),
+                methods=["POST"],
+            )
+            app.add_api_route(
+                f"/{agency_name}/cancel_response_stream",
+                make_cancel_endpoint(CancelRequest, verify_token, run_registry),
+                methods=["POST"],
+            )
+            endpoints.append(f"/{agency_name}/get_response")
+            endpoints.append(f"/{agency_name}/get_response_stream")
+            endpoints.append(f"/{agency_name}/cancel_response_stream")
 
             if enable_realtime:
                 realtime_defaults = dict(realtime_options or {})
@@ -509,7 +492,7 @@ def run_fastapi(
     if return_app:
         return app
 
-    logger.info(f"Starting FastAPI {'AG-UI ' if enable_agui else ''}server at http://{host}:{port}")
+    logger.info(f"Starting FastAPI server at http://{host}:{port}")
 
     # Prefer the non-deprecated websocket stack; gracefully fall back when
     # running against older uvicorn versions that do not support this option.
