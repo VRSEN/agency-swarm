@@ -30,6 +30,7 @@ pip install --pre "agency-swarm==2.0.0b1"
 | Imports `function_tool` from `agents`, sets `tool_error_formatter`, saves `RunState` checkpoints, or uses Agents SDK sandboxes, Codex, or custom `TraceProvider` | [Agents SDK changes](#agents-sdk-changes) |
 | Passes a custom `callback_handler` or `oauth_registry` for MCP OAuth | [OAuth callbacks](#oauth-callbacks) |
 | Starts a server or a browser demo | [Server and demo hosts](#server-and-demo-hosts) |
+| Uses `enable_agui`, `Agency.copilot_demo()`, `AguiAdapter` or `ag-ui-protocol` | [AG-UI and CopilotKit demo](#ag-ui-and-copilotkit-demo) |
 | Sets `OPENAI_BASE_URL` to an endpoint that is not OpenAI | [OpenAI traces](#openai-traces) |
 | Uses `Agency(user_context=...)` or `agency.user_context` | [Deprecated APIs](#deprecated-apis) |
 
@@ -322,11 +323,22 @@ async def wait_for_code(
 
 ## Server and demo hosts
 
-The browser demos now listen only on your own machine. The servers still listen on every network interface.
+The realtime browser demo now listens only on your own machine. The servers still listen on every network interface.
 
-- `agency.copilot_demo()` and `RealtimeDemoLauncher.start()` now listen on `127.0.0.1`, so only your own machine can open them. Pass `host="0.0.0.0"` when you run them in Docker or on a remote server.
+- `RealtimeDemoLauncher.start()` now listens on `127.0.0.1`, so only your own machine can open it. Pass `host="0.0.0.0"` when you run it in Docker or on a remote server.
 - `run_fastapi()`, `agency.run_fastapi()` and `run_mcp()` still listen on `0.0.0.0`. For `run_mcp()`, that means the HTTP and SSE transports. When `APP_TOKEN` is not set, they now log a warning that anyone who can reach the port can call them.
 - `run_realtime()` also still listens on `0.0.0.0`, but it has no token check and logs no token warning. Anyone who can reach the port can connect, unless you put authentication in front of it or pass `host="127.0.0.1"`.
+
+## AG-UI and CopilotKit demo
+
+Agency Swarm 2.0 removes AG-UI protocol support and the bundled CopilotKit demo:
+
+- `run_fastapi(..., enable_agui=True)` and `agency.run_fastapi(enable_agui=True)` now raise a `TypeError`. Use the native streaming endpoint (`POST /{agency_name}/get_response_stream`) and cancel endpoint (`POST /{agency_name}/cancel_response_stream`) of `run_fastapi()` instead.
+- `Agency.copilot_demo()` (and `CopilotDemoLauncher`) are removed. Use `agency.tui()` or `npx @vrsen/agentswarm` for interactive local testing instead.
+- `AguiAdapter` (from `agency_swarm.ui.core.agui_adapter`) is removed. If your frontend needs AG-UI events, build that bridge in your own code on top of `agency.get_response_stream()` or the native FastAPI streaming endpoint.
+- The `ag-ui-protocol` dependency is no longer installed with Agency Swarm or `agency-swarm[fastapi]`. If your own code imports `ag_ui`, add `ag-ui-protocol` to your project's dependencies.
+
+No part of Agency Swarm, its terminal UI, its native FastAPI server or Agencii uses AG-UI. Agency Swarm keeps third-party and vendor integrations outside the core repository. Removing AG-UI drops a dependency from every install and ends the upkeep of a bundled Next.js demo app.
 
 ## OpenAI traces
 
