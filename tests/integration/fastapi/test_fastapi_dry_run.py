@@ -51,7 +51,6 @@ def test_dry_run_metadata_includes_tools(monkeypatch, agency_factory_with_tool):
         tools=[add_one],
         return_app=True,
         app_token_env="",  # disable auth for test
-        enable_agui=False,
     )
     client = TestClient(app)
 

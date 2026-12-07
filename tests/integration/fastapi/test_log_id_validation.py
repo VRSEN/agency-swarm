@@ -134,7 +134,6 @@ async def test_get_logs_route_returns_400_and_leaves_no_file(dirs: tuple[Path, P
         agencies={"test_agency": create_agency},
         logs_dir=str(logs_dir),
         return_app=True,
-        enable_agui=False,
         enable_logging=True,
     )
     assert app is not None

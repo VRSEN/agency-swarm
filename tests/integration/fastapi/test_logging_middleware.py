@@ -407,7 +407,6 @@ class TestRequestTracker:
             port=8099,
             logs_dir=temp_logs_dir,
             return_app=True,
-            enable_agui=False,
             enable_logging=True,  # Enable logging to test the middleware
         )
 

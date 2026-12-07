@@ -7,11 +7,10 @@ from openai import AsyncOpenAI
 from agency_swarm import Agency, Agent
 from agency_swarm.integrations.fastapi_utils.endpoint_handlers import (
     ActiveRunRegistry,
-    make_agui_chat_endpoint,
     make_response_endpoint,
     make_stream_endpoint,
 )
-from agency_swarm.integrations.fastapi_utils.request_models import BaseRequest, ClientConfig, RunAgentInputCustom
+from agency_swarm.integrations.fastapi_utils.request_models import BaseRequest, ClientConfig
 from tests.deterministic_model import DeterministicModel
 from tests.test_fastapi_utils_modules._codex_input_role_boundary_helpers import (
     CODEX_BASE_URL,
@@ -218,52 +217,6 @@ async def test_response_endpoint_rewrites_codex_system_replay_for_default_openai
     assert response["response"] == "ok"
     assert _roles(captured["input"]) == ["system", "system", "system", "user"]
     assert captured["model_roles"] == ["developer", "developer", "developer", "user"]
-
-
-@pytest.mark.asyncio
-async def test_agui_endpoint_keeps_runner_input_and_filters_model_call_boundary(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pytest.importorskip("agents")
-
-    import agents
-
-    captured: dict[str, Any] = {}
-
-    def _run_streamed(**kwargs: Any) -> _StreamedResult:
-        captured["input"] = _prepared_runner_input(kwargs)
-        captured["run_config"] = kwargs["run_config"]
-        captured["starting_agent"] = kwargs["starting_agent"]
-        assert kwargs["starting_agent"].instructions == "normal agent instructions"
-        return _StreamedResult()
-
-    monkeypatch.setattr(agents.Runner, "run_streamed", _run_streamed)
-    monkeypatch.setattr(
-        "agency_swarm.integrations.fastapi_utils.endpoint_handlers.attach_persistent_mcp_servers", _attach_noop
-    )
-
-    replayed = _history()
-    handler = make_agui_chat_endpoint(RunAgentInputCustom, _agency_factory, verify_token=lambda: None)
-    response = await handler(
-        RunAgentInputCustom(
-            thread_id="thread-1",
-            run_id="run-1",
-            state=None,
-            messages=[{"id": "msg-1", "role": "user", "content": "next"}],
-            tools=[],
-            context=[],
-            forwarded_props=None,
-            chat_history=replayed,
-            client_config=ClientConfig(api_key="sk-test", base_url=CODEX_BASE_URL),
-        ),
-        token=None,
-    )
-    chunks = [chunk async for chunk in response.body_iterator]
-
-    assert chunks
-    assert _roles(captured["input"]) == ["system", "system", "system", "user"]
-    assert captured["run_config"].call_model_input_filter is not None
-    assert _roles(replayed) == ["system", "system", "system"]
 
 
 @pytest.mark.asyncio
