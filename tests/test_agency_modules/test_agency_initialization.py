@@ -126,6 +126,15 @@ def test_agency_initialization_thread_callbacks(mock_agent):
     assert saved_messages == []
 
 
+def test_agency_initialization_rejects_non_callable_thread_callbacks(mock_agent):
+    """ThreadManager fails fast when a provided persistence callback is not callable."""
+    with pytest.raises(TypeError, match="load_threads_callback must be callable"):
+        Agency(mock_agent, load_threads_callback="invalid-load-callback")  # type: ignore[arg-type]
+
+    with pytest.raises(TypeError, match="save_threads_callback must be callable"):
+        Agency(mock_agent, save_threads_callback="invalid-save-callback")  # type: ignore[arg-type]
+
+
 def test_agency_duplicate_agent_names_forbidden():
     """Test that Agency raises ValueError when trying to register two agents with
     the same name but different instances."""
