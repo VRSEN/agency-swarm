@@ -172,11 +172,6 @@ Establish how your agents will communicate with each other.
 
 5. **Run a Demo**
 
-Web UI:
-```python
-agency.copilot_demo()
-```
-
 Terminal:
 ```python
 agency.tui()

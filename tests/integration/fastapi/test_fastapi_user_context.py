@@ -218,40 +218,6 @@ def test_streaming_user_context(recording_agency_factory: RecordingAgencyFactory
     assert isinstance(usage["total_cost"], int | float)
 
 
-def test_agui_user_context(recording_agency_factory: RecordingAgencyFactory):
-    """Ensure AG-UI streaming endpoint forwards user_context."""
-    app = run_fastapi(
-        agencies={"test_agency": recording_agency_factory},
-        return_app=True,
-        app_token_env="",
-        enable_agui=True,
-    )
-    client = TestClient(app)
-
-    agui_payload = {
-        "thread_id": "test_thread",
-        "run_id": "test_run",
-        "state": None,
-        "messages": [{"id": "msg1", "role": "user", "content": "Hello"}],
-        "tools": [],
-        "context": [],
-        "forwardedProps": None,
-        "user_context": {"plan": "pro", "customer_tier": "gold"},
-    }
-
-    with client.stream("POST", "/test_agency/get_response_stream", json=agui_payload) as response:
-        assert response.status_code == 200
-        list(response.iter_lines())
-
-    stream_context = recording_agency_factory.tracker.last_stream_context
-    assert stream_context is not None
-    assert {k: v for k, v in stream_context.items() if k != "streaming_context"} == {
-        "plan": "pro",
-        "customer_tier": "gold",
-    }
-    assert "streaming_context" in stream_context
-
-
 def test_user_context_defaults_to_none(recording_agency_factory: RecordingAgencyFactory):
     """Requests without user_context should not inject overrides."""
     app = run_fastapi(agencies={"test_agency": recording_agency_factory}, return_app=True, app_token_env="")

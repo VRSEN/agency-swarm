@@ -112,7 +112,6 @@ def test_client_config_overrides_openai_client_base_url_and_key(openai_stub_base
         agencies={"test_agency": create_agency},
         return_app=True,
         app_token_env="",  # disable auth for test
-        enable_agui=False,
     )
     client = TestClient(app)
 
@@ -162,7 +161,6 @@ def test_client_config_merges_default_headers_and_allows_overrides(openai_stub_b
         agencies={"test_agency": create_agency},
         return_app=True,
         app_token_env="",  # disable auth for test
-        enable_agui=False,
     )
     client = TestClient(app)
 
@@ -218,7 +216,6 @@ def test_client_config_is_scoped_to_single_request(openai_stub_base_url: str) ->
         agencies={"test_agency": create_agency},
         return_app=True,
         app_token_env="",  # disable auth for test
-        enable_agui=False,
     )
     client = TestClient(app)
 
@@ -284,7 +281,6 @@ def test_client_config_passes_request_scoped_upload_client(
         agencies={"test_agency": create_agency},
         return_app=True,
         app_token_env="",
-        enable_agui=False,
     )
     client = TestClient(app)
 
@@ -359,7 +355,6 @@ def test_default_headers_only_uses_existing_upload_auth(
         agencies={"test_agency": create_agency},
         return_app=True,
         app_token_env="",
-        enable_agui=False,
     )
     client = TestClient(app)
 
@@ -414,7 +409,6 @@ def test_client_config_does_not_leak_codex_base_url_into_anthropic_litellm(
         agencies={"test_agency": create_agency},
         return_app=True,
         app_token_env="",
-        enable_agui=False,
     )
     client = TestClient(app)
 
@@ -467,7 +461,6 @@ def test_client_config_litellm_keys_dropped_when_litellm_unavailable(
         agencies={"test_agency": create_agency},
         return_app=True,
         app_token_env="",
-        enable_agui=False,
     )
     client = TestClient(app)
 

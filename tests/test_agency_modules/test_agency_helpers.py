@@ -5,9 +5,12 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 import agency_swarm
 from agency_swarm import Agency, Agent
 from agency_swarm.agency.helpers import run_fastapi as helpers_run_fastapi
+from agency_swarm.integrations.fastapi import run_fastapi as integration_run_fastapi
 from agency_swarm.tools import Handoff, SendMessage
 
 
@@ -242,3 +245,25 @@ def test_package_star_import_succeeds_without_jupyter_dependencies() -> None:
     )
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr or result.stdout
+
+
+def test_run_fastapi_rejects_removed_enable_agui_and_registers_native_routes() -> None:
+    """Passing enable_agui fails with TypeError and native routes are always registered."""
+    agent = Agent(name="HelperAgent", instructions="test", model="gpt-5.6-luna")
+    agency = Agency(agent, name="test_agency")
+
+    with pytest.raises(TypeError, match="enable_agui"):
+        integration_run_fastapi(agencies={"test_agency": lambda **_: agency}, return_app=True, enable_agui=True)  # type: ignore[call-arg]
+
+    with pytest.raises(TypeError, match="enable_agui"):
+        agency.run_fastapi(enable_agui=True)  # type: ignore[call-arg]
+
+    with pytest.raises(TypeError, match="enable_agui"):
+        helpers_run_fastapi(agency, enable_agui=True)  # type: ignore[call-arg]
+
+    app = integration_run_fastapi(agencies={"test_agency": lambda **_: agency}, return_app=True)
+    assert app is not None
+    route_paths = {getattr(route, "path", None) for route in app.routes}
+    assert "/test_agency/get_response" in route_paths
+    assert "/test_agency/get_response_stream" in route_paths
+    assert "/test_agency/cancel_response_stream" in route_paths

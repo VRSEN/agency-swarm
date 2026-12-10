@@ -3,13 +3,6 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator
 
-try:
-    from ag_ui.core import RunAgentInput
-except ModuleNotFoundError as exc:
-    raise ModuleNotFoundError(
-        "ag_ui.core is required for the OpenAI→AG-UI adapter. Install with `pip install ag-ui-protocol`."
-    ) from exc
-
 # Use LiteLLM's provider enum for validation when available
 try:
     from litellm import LlmProviders as LiteLLMProvider
@@ -100,38 +93,6 @@ class ClientConfig(BaseModel):
         return v
 
 
-# Extended version of the ag-ui RunAgentInput with additional fields
-class RunAgentInputCustom(RunAgentInput):
-    """Input for running an agent."""
-
-    chat_history: list[dict[str, Any]] | None = Field(
-        default=None,
-        description=(
-            "Entire chat history as a flat list of messages. "
-            "Each message should contain 'agent', 'callerAgent', 'timestamp' and other OpenAI fields."
-        ),
-    )
-    additional_instructions: str | None = None
-    user_context: dict[str, Any] | None = Field(
-        default=None,
-        description="Structured context passed into MasterContext.user_context for this run only.",
-    )
-    file_ids: list[str] | None = None
-    file_urls: dict[str, str] | None = Field(
-        default=None,
-        description=(
-            "File attachments as URLs or absolute local paths. "
-            "Format: {'file_name': 'url_or_path', ...}. "
-            "Supports http(s) URLs and absolute local paths (e.g., '/home/user/doc.pdf') "
-            "when the server is configured with allowed local file directories."
-        ),
-    )
-    client_config: ClientConfig | None = Field(
-        default=None,
-        description="Override client configuration (base_url, api_key, litellm_keys, model) for this request only.",
-    )
-
-
 class BaseRequest(BaseModel):
     message: MessageInput = Field(
         ...,
@@ -214,18 +175,3 @@ def add_agent_validator(model, agent_instances):
             return v
 
     return ModifiedRequest
-
-
-if __name__ == "__main__":
-    print(
-        RunAgentInputCustom(
-            thread_id="test",
-            run_id="test",
-            state=None,
-            messages=[],
-            tools=[],
-            context=[],
-            forwarded_props=None,
-            chat_history=[],
-        )
-    )
