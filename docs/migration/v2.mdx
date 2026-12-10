@@ -331,14 +331,14 @@ The realtime browser demo now listens only on your own machine. The servers stil
 
 ## AG-UI and CopilotKit demo
 
-Agency Swarm 2.0 removes AG-UI protocol support and the bundled CopilotKit demo:
+Agency Swarm 2.0 removes AG-UI protocol support and the bundled CopilotKit demo. No part of the framework, its terminal UI, its native FastAPI server or Agencii uses AG-UI, and Agency Swarm keeps third-party and vendor integrations outside the core repository. Removing it drops a dependency from every install, avoids ongoing external protocol churn, and ends the upkeep of a bundled Next.js demo app.
+
+What changed and what to use instead:
 
 - `run_fastapi(..., enable_agui=True)` and `agency.run_fastapi(enable_agui=True)` now raise a `TypeError`. Use the native streaming endpoint (`POST /{agency_name}/get_response_stream`) and cancel endpoint (`POST /{agency_name}/cancel_response_stream`) of `run_fastapi()` instead.
 - `Agency.copilot_demo()` (and `CopilotDemoLauncher`) are removed. Use `agency.tui()` or `npx @vrsen/agentswarm` for interactive local testing instead.
 - `AguiAdapter` (from `agency_swarm.ui.core.agui_adapter`) is removed. If your frontend needs AG-UI events, build that bridge in your own code on top of `agency.get_response_stream()` or the native FastAPI streaming endpoint.
 - The `ag-ui-protocol` dependency is no longer installed with Agency Swarm or `agency-swarm[fastapi]`. If your own code imports `ag_ui`, add `ag-ui-protocol` to your project's dependencies.
-
-No part of Agency Swarm, its terminal UI, its native FastAPI server or Agencii uses AG-UI. Agency Swarm keeps third-party and vendor integrations outside the core repository. Removing AG-UI drops a dependency from every install and ends the upkeep of a bundled Next.js demo app.
 
 ## OpenAI traces
 
