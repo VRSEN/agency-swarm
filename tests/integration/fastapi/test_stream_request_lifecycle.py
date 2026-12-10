@@ -308,3 +308,37 @@ async def test_asgi_disconnect_closes_blocked_stream(agency: Agency, monkeypatch
     assert closed.is_set()
     assert registry._runs == {}
     assert all(state.active_regular_requests == 0 for state in await _get_agency_request_states(agency))
+
+
+async def test_after_turn_then_immediate_during_mcp_connect_stops_stream(
+    agency: Agency, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect_started = asyncio.Event()
+    connect_cancelled = asyncio.Event()
+
+    async def blocking_attach(_agency: Agency) -> None:
+        connect_started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            connect_cancelled.set()
+            raise
+
+    monkeypatch.setattr(endpoint_handlers, "attach_persistent_mcp_servers", blocking_attach)
+    _install_stream(monkeypatch, StreamingRunResponse(_empty()))
+    registry = ActiveRunRegistry()
+    response, run_id = await _open(agency, registry)
+    consumer = asyncio.create_task(anext(response.body_iterator))
+    await connect_started.wait()
+
+    await registry.mark_cancelled(run_id, "after_turn")
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    await registry.mark_cancelled(run_id, "immediate")
+    first = await asyncio.wait_for(consumer, timeout=1.0)
+    rest = [chunk async for chunk in response.body_iterator]
+
+    assert connect_cancelled.is_set()
+    assert any("event: end" in chunk for chunk in [first, *rest])
+    assert await registry.get(run_id) is None

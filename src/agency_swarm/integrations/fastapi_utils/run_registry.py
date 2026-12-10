@@ -26,6 +26,7 @@ class ActiveRun:
     cancelled: bool = field(default=False)
     cancel_mode: str | None = field(default=None)
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
+    immediate_cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
     done_event: asyncio.Event = field(default_factory=asyncio.Event)
 
 
@@ -52,6 +53,8 @@ class ActiveRunRegistry:
                 if run.cancel_mode != "immediate":
                     run.cancel_mode = cancel_mode
                 run.cancel_event.set()
+                if run.cancel_mode != "after_turn":
+                    run.immediate_cancel_event.set()
             return run
 
     async def finish(self, run_id: str) -> ActiveRun | None:

@@ -61,7 +61,7 @@ class _StreamLifecycle:
         if self.oauth_runtime is not None:
             self._oauth_task = self._spawn(self.oauth_runtime.next_event())
         if self.active_run is not None:
-            self._cancel_task = self._spawn(self.active_run.cancel_event.wait())
+            self._cancel_task = self._spawn(self.active_run.immediate_cancel_event.wait())
 
     def _cancel_requested(self, done: set[asyncio.Task]) -> bool:
         if self._cancel_task is None or self._cancel_task not in done:
