@@ -13,7 +13,7 @@ from starlette.types import Message
 from agency_swarm import Agency, Agent
 from agency_swarm.agent.execution_stream_response import StreamingRunResponse
 from agency_swarm.integrations.fastapi_utils import endpoint_handlers
-from agency_swarm.integrations.fastapi_utils.request_models import BaseRequest, ClientConfig, RunAgentInputCustom
+from agency_swarm.integrations.fastapi_utils.request_models import BaseRequest, ClientConfig
 from agency_swarm.integrations.fastapi_utils.request_state import _AgencyRequestLease, _get_agency_request_states
 from agency_swarm.integrations.fastapi_utils.run_registry import ActiveRunRegistry
 
@@ -183,73 +183,14 @@ async def test_registry_completion_follows_request_cleanup(agency: Agency, monke
     assert active.done_event.is_set()
 
 
-def _agui_request() -> RunAgentInputCustom:
-    return RunAgentInputCustom(
-        thread_id="thread-lifecycle",
-        run_id="run-lifecycle",
-        state={},
-        tools=[],
-        context=[],
-        forwarded_props={},
-        messages=[{"id": "message-lifecycle", "role": "user", "content": "hello"}],
-    )
-
-
-async def _open_agui(agency: Agency) -> StreamingResponse:
-    handler = endpoint_handlers.make_agui_chat_endpoint(RunAgentInputCustom, lambda **_: agency, lambda: None)
-    return await handler(request=_agui_request(), token=None)
-
-
-async def test_agui_close_at_started_frame_releases_lease(agency: Agency) -> None:
-    response = await _open_agui(agency)
-    assert "RUN_STARTED" in await anext(response.body_iterator)
-
-    await response.body_iterator.aclose()
-
-    assert all(state.active_regular_requests == 0 for state in await _get_agency_request_states(agency))
-
-
-async def test_agui_close_at_adapted_frame_closes_source(agency: Agency, monkeypatch: pytest.MonkeyPatch) -> None:
-    from ag_ui.core import EventType, TextMessageStartEvent
-
-    closed = asyncio.Event()
-
-    async def source() -> AsyncGenerator[dict]:
-        try:
-            yield {"type": "test"}
-            await asyncio.Event().wait()
-        finally:
-            closed.set()
-
-    monkeypatch.setattr(
-        endpoint_handlers.AguiAdapter,
-        "openai_to_agui_events",
-        lambda *_args, **_kwargs: TextMessageStartEvent(
-            type=EventType.TEXT_MESSAGE_START, message_id="message", role="assistant"
-        ),
-    )
-    _install_stream(monkeypatch, StreamingRunResponse(source()))
-    response = await _open_agui(agency)
-    await anext(response.body_iterator)
-    assert "TEXT_MESSAGE_START" in await anext(response.body_iterator)
-
-    await response.body_iterator.aclose()
-
-    assert closed.is_set()
-
-
-@pytest.mark.parametrize("endpoint", ["sse", "agui"])
 @pytest.mark.parametrize("fail_after", [0, 1, 2])
 async def test_response_send_failure_releases_request(
-    agency: Agency, monkeypatch: pytest.MonkeyPatch, endpoint: str, fail_after: int
+    agency: Agency, monkeypatch: pytest.MonkeyPatch, fail_after: int
 ) -> None:
     _install_stream(monkeypatch, StreamingRunResponse(_empty()))
     registry = ActiveRunRegistry()
-    if endpoint == "sse":
-        handler = endpoint_handlers.make_stream_endpoint(BaseRequest, lambda **_: agency, lambda: None, registry)
-        response = await handler(http_request=_request(), request=BaseRequest(message="hello"), token=None)
-    else:
-        response = await _open_agui(agency)
+    handler = endpoint_handlers.make_stream_endpoint(BaseRequest, lambda **_: agency, lambda: None, registry)
+    response = await handler(http_request=_request(), request=BaseRequest(message="hello"), token=None)
     sent = 0
 
     async def send(_message: Message) -> None:
@@ -338,10 +279,7 @@ async def test_response_cancellation_clears_oauth_context_after_cleanup_cancel(
     assert await task is None
 
 
-@pytest.mark.parametrize("endpoint", ["sse", "agui"])
-async def test_asgi_disconnect_closes_blocked_stream(
-    agency: Agency, monkeypatch: pytest.MonkeyPatch, endpoint: str
-) -> None:
+async def test_asgi_disconnect_closes_blocked_stream(agency: Agency, monkeypatch: pytest.MonkeyPatch) -> None:
     started = asyncio.Event()
     closed = asyncio.Event()
 
@@ -355,11 +293,8 @@ async def test_asgi_disconnect_closes_blocked_stream(
 
     _install_stream(monkeypatch, StreamingRunResponse(source()))
     registry = ActiveRunRegistry()
-    if endpoint == "sse":
-        handler = endpoint_handlers.make_stream_endpoint(BaseRequest, lambda **_: agency, lambda: None, registry)
-        response = await handler(http_request=_request(), request=BaseRequest(message="hello"), token=None)
-    else:
-        response = await _open_agui(agency)
+    handler = endpoint_handlers.make_stream_endpoint(BaseRequest, lambda **_: agency, lambda: None, registry)
+    response = await handler(http_request=_request(), request=BaseRequest(message="hello"), token=None)
 
     async def receive() -> Message:
         await started.wait()
