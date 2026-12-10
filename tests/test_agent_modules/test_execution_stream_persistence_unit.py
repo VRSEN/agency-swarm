@@ -118,7 +118,7 @@ def test_persist_streamed_items_replaces_session_copy_and_keeps_handoff_reminder
         fallback_agent_run_id="run_handoff",
         session_agent_run_id="run_session",
         agency_context=AgencyContext(agency_instance=None, thread_manager=thread_manager),
-        initial_saved_count=0,
+        initial_messages=[],
     )
 
     stored = thread_manager.get_all_messages()

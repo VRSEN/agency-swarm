@@ -9,10 +9,9 @@ from typing import Any
 import pytest
 
 from agency_swarm import Agency, Agent
-from agency_swarm.agency import setup as agency_setup
 from agency_swarm.agent.context_types import AgentRuntimeState
 from agency_swarm.agent.execution_helpers import cleanup_execution, prepare_master_context, setup_execution
-from agency_swarm.tools.send_message import Handoff, SendMessage, SendMessageHandoff
+from agency_swarm.tools.send_message import Handoff, SendMessage
 
 
 class CustomSendMessage(SendMessage):
@@ -135,25 +134,6 @@ def test_agent_pair_can_use_send_message_and_handoff():
     assert "transfer_to_Agent2" in handoff_names
 
 
-@pytest.mark.parametrize("tool_mapping", ([Handoff], Handoff))
-def test_legacy_two_value_flow_parser_patch_still_initializes_agency(monkeypatch, tool_mapping):
-    """Test compatibility with OpenSwarm projects that patch parse_agent_flows."""
-    agent1 = Agent(name="Agent1", instructions="Test agent 1", model="gpt-5.6-luna")
-    agent2 = Agent(name="Agent2", instructions="Test agent 2", model="gpt-5.6-luna")
-
-    def parse_agent_flows_legacy(_agency: Agency, _flows: list[Any]):
-        return [(agent1, agent2)], {("Agent1", "Agent2"): tool_mapping}
-
-    monkeypatch.setattr("agency_swarm.agency.core.parse_agent_flows", parse_agent_flows_legacy)
-
-    agency = Agency(agent1, communication_flows=[(agent1 > agent2, Handoff)])
-
-    assert agency._communication_tool_classes[("Agent1", "Agent2")] == [Handoff]
-    assert agency._default_communication_tool_pairs == set()
-    handoff_names = [handoff.tool_name for handoff in agency.get_agent_runtime_state("Agent1").handoffs]
-    assert handoff_names == ["transfer_to_Agent2"]
-
-
 def test_runtime_registration_keeps_multiple_send_message_tool_classes() -> None:
     """Test runtime registration creates each requested SendMessage class for one recipient."""
     agent1 = Agent(name="Agent1", instructions="Test agent 1", model="gpt-5.6-luna")
@@ -190,7 +170,7 @@ def test_runtime_handoff_variant_is_preserved_with_static_handoff() -> None:
         handoff_names = [handoff.tool_name for handoff in agent1.handoffs]
         assert handoff_names == ["transfer_to_Agent2", "custom_transfer_to_Agent2"]
     finally:
-        cleanup_execution(agent1, original_instructions, None, context, master_context)
+        cleanup_execution(agent1, original_instructions, context, master_context)
 
 
 def test_same_name_handoff_variants_are_preserved_with_static_handoff() -> None:
@@ -214,7 +194,7 @@ def test_same_name_handoff_variants_are_preserved_with_static_handoff() -> None:
         handoff_names = [handoff.tool_name for handoff in agent1.handoffs]
         assert handoff_names == ["transfer_to_Agent2", "transfer_to_Agent2", "transfer_to_Agent2"]
     finally:
-        cleanup_execution(agent1, original_instructions, None, context, master_context)
+        cleanup_execution(agent1, original_instructions, context, master_context)
 
 
 def test_same_base_handoff_is_deduplicated_with_static_handoff() -> None:
@@ -238,7 +218,7 @@ def test_same_base_handoff_is_deduplicated_with_static_handoff() -> None:
         handoff_names = [handoff.tool_name for handoff in agent1.handoffs]
         assert handoff_names == ["transfer_to_Agent2"]
     finally:
-        cleanup_execution(agent1, original_instructions, None, context, master_context)
+        cleanup_execution(agent1, original_instructions, context, master_context)
 
 
 def test_later_communication_tool_is_wired_after_handoff_failure() -> None:
@@ -346,17 +326,3 @@ def test_agent_flow_with_handoff_tool():
     assert "transfer_to_Agent2" in handoff_names_1
     assert "transfer_to_Agent3" in handoff_names_2
     assert not agency.get_agent_runtime_state("Agent3").handoffs
-
-
-def test_send_message_handoff_name_is_deprecated(monkeypatch: pytest.MonkeyPatch) -> None:
-    agent1 = Agent(name="Agent1", instructions="Test agent 1", model="gpt-5.6-luna")
-    agent2 = Agent(name="Agent2", instructions="Test agent 2", model="gpt-5.6-luna")
-    monkeypatch.setattr(agency_setup, "_warned_deprecated_send_message_handoff", False)
-
-    with pytest.deprecated_call(match=r"SendMessageHandoff is deprecated; use Handoff instead\."):
-        Agency(
-            agent1,
-            communication_flows=[
-                (agent1 > agent2, SendMessageHandoff),
-            ],
-        )

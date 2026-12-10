@@ -129,58 +129,26 @@ def test_agent_initialization_output_type_variants():
     assert Agent(name="BasicAgent", instructions="Basic agent").output_type is None
 
 
-def test_agent_initialization_guardrail_flag_aliases_and_failures() -> None:
-    """Guardrail aliases should map consistently and fail fast for conflicts/legacy kwargs."""
+def test_agent_initialization_guardrail_flag_and_removed_kwargs() -> None:
+    """Canonical guardrail flag works and removed guardrail kwargs fail fast."""
     canonical_agent = Agent(
-        name="AliasCanonicalAgent",
+        name="CanonicalGuardrailAgent",
         instructions="Test",
         raise_input_guardrail_error=True,
     )
     assert canonical_agent.raise_input_guardrail_error is True
+    assert not hasattr(canonical_agent, "throw_input_guardrail_error")
 
-    with pytest.warns(DeprecationWarning, match=r"throw_input_guardrail_error"):
-        deprecated_alias_agent = Agent(
-            name="AliasDeprecatedAgent",
-            instructions="Test",
-            throw_input_guardrail_error=True,
-        )
-    assert deprecated_alias_agent.raise_input_guardrail_error is True
-
-    with pytest.warns(DeprecationWarning, match=r"throw_input_guardrail_error"):
-        matching_alias_agent = Agent(
-            name="AliasMatchAgent",
-            instructions="Test",
-            raise_input_guardrail_error=False,
-            throw_input_guardrail_error=False,
-        )
-    assert matching_alias_agent.raise_input_guardrail_error is False
-
-    with pytest.raises(TypeError, match=r"Conflicting values for `raise_input_guardrail_error`"):
-        Agent(
-            name="AliasConflictAgent",
-            instructions="Test",
-            raise_input_guardrail_error=True,
-            throw_input_guardrail_error=False,
-        )
-
-    with pytest.raises(TypeError) as exc_info:
-        Agent(
-            name="LegacyGuardrailAgent",
-            instructions="Test",
-            return_input_guardrail_errors=False,
-        )
-    error_message = str(exc_info.value)
-    assert "return_input_guardrail_errors" in error_message
-    assert "raise_input_guardrail_error" in error_message
-
-    agent = Agent(
-        name="AliasPropertyAgent",
-        instructions="Test",
-        raise_input_guardrail_error=True,
-    )
-    assert agent.throw_input_guardrail_error is True
-    agent.throw_input_guardrail_error = False
-    assert agent.raise_input_guardrail_error is False
+    for removed_kwarg in ("throw_input_guardrail_error", "return_input_guardrail_errors"):
+        with pytest.raises(TypeError) as exc_info:
+            Agent(
+                name="LegacyGuardrailAgent",
+                instructions="Test",
+                **{removed_kwarg: True},
+            )
+        error_message = str(exc_info.value)
+        assert removed_kwarg in error_message
+        assert "raise_input_guardrail_error" in error_message
 
 
 def test_agent_initialization_support_flags_override_defaults() -> None:

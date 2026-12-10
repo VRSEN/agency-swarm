@@ -200,7 +200,7 @@ def _persist_run_item_if_needed(
         MessageFormatter.strip_agency_metadata([run_item_obj.to_input_item()])[0],
     )
     if item_dict and isinstance(run_item_obj, MessageOutputItem):
-        single_citation_map = extract_direct_file_annotations([run_item_obj], agent_name=agent.name)
+        single_citation_map = extract_direct_file_annotations([run_item_obj])
         MessageFormatter.add_citations_to_message(run_item_obj, item_dict, single_citation_map, is_streaming=True)
 
     caller_for_event = _resolve_caller_agent(event, sender_name)
@@ -256,6 +256,20 @@ def _persist_run_item_if_needed(
             metadata_store.hash_queues.setdefault((content_hash, item_type), deque()).append(metadata)
 
 
+def _surviving_prefix_length(
+    initial_messages: list[TResponseInputItem], existing_messages: list[TResponseInputItem]
+) -> int:
+    """Locate the original prefix after a nested run trims shared history."""
+    if not initial_messages:
+        return 0
+    # ThreadManager copies the list, but preserves retained message objects.
+    initial_ids = {id(message) for message in initial_messages}
+    for index in range(len(existing_messages) - 1, -1, -1):
+        if id(existing_messages[index]) in initial_ids:
+            return index + 1
+    return 0
+
+
 def _persist_streamed_items(
     *,
     streaming_result: Any,
@@ -267,7 +281,7 @@ def _persist_streamed_items(
     run_trace_id: str,
     fallback_agent_run_id: str,
     agency_context: "AgencyContext",
-    initial_saved_count: int,
+    initial_messages: list[TResponseInputItem],
     session_agent_run_id: str | None = None,
 ) -> None:
     """Persist sanitized items after streaming completes."""
@@ -292,9 +306,7 @@ def _persist_streamed_items(
             )
             return
     assistant_messages = [item for item in collected_items if isinstance(item, MessageOutputItem)]
-    citations_by_message = (
-        extract_direct_file_annotations(assistant_messages, agent_name=agent.name) if assistant_messages else {}
-    )
+    citations_by_message = extract_direct_file_annotations(assistant_messages) if assistant_messages else {}
 
     items_to_save: list[TResponseInputItem] = []
     current_agent_name = agent.name
@@ -397,7 +409,7 @@ def _persist_streamed_items(
     except Exception:
         existing_messages = []
 
-    initial_index = min(max(initial_saved_count, 0), len(existing_messages))
+    initial_index = _surviving_prefix_length(initial_messages, existing_messages)
     preserved_prefix = existing_messages[:initial_index]
     mutable_tail = existing_messages[initial_index:]
 

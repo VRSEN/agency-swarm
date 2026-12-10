@@ -49,32 +49,32 @@ async def test_context_persistence_between_calls():
         model="gpt-5.6-luna",
     )
 
-    # Create agency with initial context (deprecated seed kept working until next major)
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(
-            agent,
-            user_context={"initial": "value"},
-        )
+    agency = Agency(agent)
 
     # First call: Store a value
-    response1 = await agency.get_response("Store the value 'test_data' with key 'stored_key' using StoreValueTool")
+    response1 = await agency.get_response(
+        "Store the value 'test_data' with key 'stored_key' using StoreValueTool",
+        context_override={"initial": "value"},
+    )
 
     # Verify the tool was called
     tool_outputs = [item.output for item in response1.new_items if hasattr(item, "output")]
     assert any("Stored stored_key=test_data" in str(output) for output in tool_outputs)
 
+    # Carry run-updated context forward
+    session_context = response1.context_wrapper.context.user_context
+    assert session_context.get("stored_key") == "test_data"
+    assert session_context.get("initial") == "value"
+
     # Second call: Read the value back
-    response2 = await agency.get_response("Read the value for key 'stored_key' using ReadValueTool")
+    response2 = await agency.get_response(
+        "Read the value for key 'stored_key' using ReadValueTool",
+        context_override=session_context,
+    )
 
     # Verify the value was persisted
     tool_outputs2 = [item.output for item in response2.new_items if hasattr(item, "output")]
     assert any("Value for stored_key: test_data" in str(output) for output in tool_outputs2)
-
-    # Verify agency context was updated (deprecated attribute still reflects the store)
-    with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-        assert agency.user_context.get("stored_key") == "test_data"
-    with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-        assert agency.user_context.get("initial") == "value"  # Original value still there
 
 
 def test_context_persistence_between_sync_calls():
@@ -92,27 +92,29 @@ def test_context_persistence_between_sync_calls():
         model="gpt-5.6-luna",
     )
 
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(
-            agent,
-            user_context={"initial": "value"},
-        )
+    agency = Agency(agent)
 
-    response1 = agency.get_response_sync("Store the value 'test_data' with key 'stored_key' using StoreValueTool")
+    response1 = agency.get_response_sync(
+        "Store the value 'test_data' with key 'stored_key' using StoreValueTool",
+        context_override={"initial": "value"},
+    )
     tool_outputs = [item.output for item in response1.new_items if hasattr(item, "output")]
     assert any("Stored stored_key=test_data" in str(output) for output in tool_outputs)
 
-    response2 = agency.get_response_sync("Read the value for key 'stored_key' using ReadValueTool")
+    session_context = response1.context_wrapper.context.user_context
+    assert session_context.get("stored_key") == "test_data"
+
+    response2 = agency.get_response_sync(
+        "Read the value for key 'stored_key' using ReadValueTool",
+        context_override=session_context,
+    )
     tool_outputs2 = [item.output for item in response2.new_items if hasattr(item, "output")]
     assert any("Value for stored_key: test_data" in str(output) for output in tool_outputs2)
 
-    with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-        assert agency.user_context.get("stored_key") == "test_data"
-
 
 @pytest.mark.asyncio
-async def test_context_override_does_not_affect_agency():
-    """Test that context_override doesn't modify the agency's user_context."""
+async def test_context_override_does_not_leak_between_runs():
+    """Test that context_override stays scoped to one run and does not mutate caller input."""
 
     agent = Agent(
         name="TestAgent",
@@ -121,22 +123,21 @@ async def test_context_override_does_not_affect_agency():
         model="gpt-5.6-luna",
     )
 
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(
-            agent,
-            user_context={"agency_key": "agency_value"},
-        )
+    agency = Agency(agent)
+    override = {"override_key": "override_value"}
 
     # Call with context override
     response = await agency.get_response(
-        "Read the value for key 'override_key' using ReadValueTool", context_override={"override_key": "override_value"}
+        "Read the value for key 'override_key' using ReadValueTool",
+        context_override=override,
     )
 
     # Verify the override was used in the call
     tool_outputs = [item.output for item in response.new_items if hasattr(item, "output")]
     assert any("Value for override_key: override_value" in str(output) for output in tool_outputs)
 
-    # Verify agency context was NOT modified
-    with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-        assert "override_key" not in agency.user_context
-        assert agency.user_context == {"agency_key": "agency_value"}
+    # Verify a subsequent run without context_override does not see the previous run's context
+    follow_up = await agency.get_response("Read the value for key 'override_key' using ReadValueTool")
+    follow_up_outputs = [item.output for item in follow_up.new_items if hasattr(item, "output")]
+    assert any("Value for override_key: not_found" in str(output) for output in follow_up_outputs)
+    assert override == {"override_key": "override_value"}
