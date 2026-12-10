@@ -342,3 +342,27 @@ async def test_after_turn_then_immediate_during_mcp_connect_stops_stream(
     assert connect_cancelled.is_set()
     assert any("event: end" in chunk for chunk in [first, *rest])
     assert await registry.get(run_id) is None
+
+
+async def test_client_disconnect_logs_cancellation_and_skips_final_frames(
+    agency: Agency, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def source() -> AsyncGenerator[dict]:
+        yield {"type": "test"}
+
+    async def disconnected_receive() -> Message:
+        return {"type": "http.disconnect"}
+
+    _install_stream(monkeypatch, StreamingRunResponse(source()))
+    registry = ActiveRunRegistry()
+    handler = endpoint_handlers.make_stream_endpoint(BaseRequest, lambda **_: agency, lambda: None, registry)
+    http_request = Request({"type": "http", "headers": [], "app": Starlette()}, receive=disconnected_receive)
+
+    with caplog.at_level("INFO", logger="agency_swarm.integrations.fastapi_utils.endpoint_handlers"):
+        response = await handler(http_request=http_request, request=BaseRequest(message="hello"), token=None)
+        chunks = [chunk async for chunk in response.body_iterator]
+
+    assert len(chunks) == 1
+    assert chunks[0].startswith("event: meta")
+    assert any("Client disconnected, cancelling run" in record.message for record in caplog.records)
+    assert registry._runs == {}

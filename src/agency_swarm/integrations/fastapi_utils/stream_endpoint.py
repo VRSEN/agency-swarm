@@ -192,48 +192,46 @@ def make_stream_endpoint(
             active_run: ActiveRun | None = None
             lifecycle: _StreamLifecycle | None = None
             disconnected = False
-            aborted = True
             final_frames: list[str] = []
             try:
-                stream = agency_instance.get_response_stream(
-                    message=message_input,
-                    recipient_agent=request.recipient_agent,
-                    context_override=request_user_context,
-                    additional_instructions=request.additional_instructions,
-                    file_ids=combined_file_ids,
-                )
-                active_run = ActiveRun(stream, agency_instance, initial_message_count)
-                lifecycle = _StreamLifecycle(agency_instance, stream, oauth_runtime, active_run)
-                await run_registry.register(run_id, active_run)
-                yield f"event: meta\ndata: {json.dumps({'run_id': run_id})}\n\n"
-                async for event in lifecycle.events():
-                    if await http_request.is_disconnected():
-                        disconnected = True
-                        active_run.cancelled = True
-                        active_run.cancel_mode = "immediate"
-                        break
-                    yield event if isinstance(event, str) else _encode_stream_event(event)
-                aborted = False
-            except Exception as exc:
-                yield _encode_stream_error(exc)
-                aborted = False
+                try:
+                    stream = agency_instance.get_response_stream(
+                        message=message_input,
+                        recipient_agent=request.recipient_agent,
+                        context_override=request_user_context,
+                        additional_instructions=request.additional_instructions,
+                        file_ids=combined_file_ids,
+                    )
+                    active_run = ActiveRun(stream, agency_instance, initial_message_count)
+                    lifecycle = _StreamLifecycle(agency_instance, stream, oauth_runtime, active_run)
+                    await run_registry.register(run_id, active_run)
+                    yield f"event: meta\ndata: {json.dumps({'run_id': run_id})}\n\n"
+                    async for event in lifecycle.events():
+                        if await http_request.is_disconnected():
+                            logger.info(f"Client disconnected, cancelling run {run_id}")
+                            disconnected = True
+                            active_run.cancelled = True
+                            active_run.cancel_mode = "immediate"
+                            break
+                        yield event if isinstance(event, str) else _encode_stream_event(event)
+                except Exception as exc:
+                    yield _encode_stream_error(exc)
+                if lifecycle is not None:
+                    await lifecycle.close()
+                if not disconnected:
+                    final_frames = await _final_frames(
+                        agency_instance,
+                        active_run,
+                        initial_message_count,
+                        run_id,
+                        request,
+                        file_ids_map,
+                        request_upload_client,
+                    )
             finally:
                 try:
                     if lifecycle is not None:
                         await lifecycle.close()
-                    if not aborted and not disconnected:
-                        final_frames = [
-                            frame
-                            async for frame in _final_frames(
-                                agency_instance,
-                                active_run,
-                                initial_message_count,
-                                run_id,
-                                request,
-                                file_ids_map,
-                                request_upload_client,
-                            )
-                        ]
                 finally:
                     try:
                         await cleanup_stream_context()
@@ -285,7 +283,8 @@ async def _final_frames(
     request: BaseRequest,
     file_ids_map: dict[str, str] | None,
     upload_client: AsyncOpenAI | None,
-) -> AsyncGenerator[str]:
+) -> list[str]:
+    frames: list[str] = []
     try:
         messages = _new_messages(agency, initial_count)
         result: dict[str, object] = {"new_messages": messages, "run_id": run_id}
@@ -305,8 +304,9 @@ async def _final_frames(
                 )
             except Exception as exc:
                 logger.error("Error generating chat name: %s", exc)
-        yield "event: messages\ndata: " + json.dumps(result) + "\n\n"
+        frames.append("event: messages\ndata: " + json.dumps(result) + "\n\n")
     except Exception as exc:
         logger.error("Error building final response: %s", exc)
-        yield "data: " + json.dumps({"error": f"Error building response: {exc}"}) + "\n\n"
-    yield "event: end\ndata: [DONE]\n\n"
+        frames.append("data: " + json.dumps({"error": f"Error building response: {exc}"}) + "\n\n")
+    frames.append("event: end\ndata: [DONE]\n\n")
+    return frames
