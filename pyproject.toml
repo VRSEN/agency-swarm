@@ -41,7 +41,7 @@ dependencies = [
     #   _audio_state_tracker / _playback_tracker
     # - ChatCmplStreamHandler.handle_stream
     "openai-agents==0.26.0",
-    "datamodel-code-generator>=0.56.0,<0.84.0",
+    "datamodel-code-generator>=0.56.0,<0.109.0",
     "docstring-parser>=0.16,<1.0.0",
     "fastmcp>=4.0.5,<5",
     "jsonref>=1.1.0,<2.0.0",
