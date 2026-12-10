@@ -279,16 +279,13 @@ class SendMessage(FunctionTool):
         agency_runtime_map = wrapper.context.agent_runtime_state
 
         class MinimalAgency:
-            def __init__(self, agents_dict, user_context, runtime_state_map):
+            def __init__(self, agents_dict, runtime_state_map):
                 self.agents = agents_dict
-                # Live run context shared with the recipient; named to match the
-                # store lookup used by prepare_master_context.
-                self._shared_run_user_context = user_context
                 self._agent_runtime_state = runtime_state_map
                 self.shared_instructions = shared_instructions_from_context
 
         # Since we're using send_message tool, we're always in an agency context
-        agency_instance = MinimalAgency(wrapper.context.agents, wrapper.context.user_context, agency_runtime_map)
+        agency_instance = MinimalAgency(wrapper.context.agents, agency_runtime_map)
 
         # Retrieve the runtime state for the recipient, falling back to a local runtime state if needed
         runtime_state = None
@@ -311,6 +308,7 @@ class SendMessage(FunctionTool):
             load_threads_callback=None,
             save_threads_callback=None,
             shared_instructions=shared_instructions_from_context,
+            run_user_context=wrapper.context.user_context,
         )
 
     async def on_invoke_tool(
@@ -642,7 +640,3 @@ class Handoff:
 
             handoff_object.input_filter = message_filter
         return handoff_object
-
-
-class SendMessageHandoff(Handoff):
-    """Deprecated alias for `Handoff`. Prefer `Handoff`."""

@@ -4,6 +4,7 @@ Unit tests for citation extraction utilities.
 
 from unittest.mock import MagicMock
 
+import pytest
 from agents.items import MessageOutputItem, ToolCallItem
 from openai.types.responses import ResponseFunctionWebSearch
 from openai.types.responses.response_file_search_tool_call import (
@@ -98,6 +99,11 @@ class TestExtractDirectFileAnnotations:
         msg_item = self._message_item([content_item], message_id="msg_no_citations")
 
         assert extract_direct_file_annotations([msg_item]) == {}
+
+    def test_rejects_removed_agent_name_kwarg(self):
+        """Removed agent_name compatibility parameter is no longer accepted."""
+        with pytest.raises(TypeError, match="agent_name"):
+            extract_direct_file_annotations([], agent_name="Legacy")  # type: ignore[call-arg]
 
 
 class TestExtractVectorStoreCitations:
@@ -265,41 +271,6 @@ class TestExtractDirectFileCitationsFromHistory:
         assert citation["index"] == 15
         assert citation["method"] == "direct_file"
 
-    def test_extracts_legacy_format_citations(self):
-        """Test extraction from legacy format (synthetic user messages)."""
-        thread_items = [
-            {
-                "role": "user",
-                "content": """[DIRECT_FILE_CITATIONS]
-File ID: file-legacy456
-Filename: legacy_document.docx
-Text Index: 25
-Type: file_citation
-
-File ID: file-legacy789
-Filename: another_doc.pdf
-Text Index: 50
-Type: file_citation
-""",
-            }
-        ]
-
-        result = extract_direct_file_citations_from_history(thread_items)
-
-        assert len(result) == 2
-
-        first_citation = result[0]
-        assert first_citation["file_id"] == "file-legacy456"
-        assert first_citation["filename"] == "legacy_document.docx"
-        assert first_citation["index"] == 25
-        assert first_citation["type"] == "file_citation"
-        assert first_citation["method"] == "direct_file"
-
-        second_citation = result[1]
-        assert second_citation["file_id"] == "file-legacy789"
-        assert second_citation["filename"] == "another_doc.pdf"
-        assert second_citation["index"] == 50
-
     def test_handles_mixed_message_types(self):
         """Test handling thread with both citation and non-citation messages."""
         thread_items = [
@@ -322,22 +293,16 @@ Type: file_citation
         result = extract_direct_file_citations_from_history([])
         assert result == []
 
-    def test_handles_malformed_legacy_format(self):
-        """Test graceful handling of malformed legacy citation format."""
+    def test_ignores_synthetic_user_citation_messages(self):
+        """User messages without assistant citation metadata are ignored."""
         thread_items = [
             {
                 "role": "user",
-                "content": """[DIRECT_FILE_CITATIONS]
-File ID: incomplete-citation
-Filename: test.pdf
-# Missing Text Index and Type fields
-""",
+                "content": "[DIRECT_FILE_CITATIONS]\nFile ID: file-legacy456\nType: file_citation\n",
             }
         ]
 
-        result = extract_direct_file_citations_from_history(thread_items)
-        # Should not crash, but may not extract complete citation
-        assert isinstance(result, list)
+        assert extract_direct_file_citations_from_history(thread_items) == []
 
 
 class TestDisplayCitations:

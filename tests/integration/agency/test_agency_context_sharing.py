@@ -51,51 +51,55 @@ async def test_context_sharing_between_agents():
         tool_use_behavior="stop_on_first_tool",
     )
 
-    # Create agency with both agents as entry points (deprecated context seed kept working)
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(
-            agent1,
-            agent2,
-            communication_flows=[agent1 > agent2],
-            user_context={"initial": "test"},
-        )
+    # Create agency with both agents as entry points
+    agency = Agency(
+        agent1,
+        agent2,
+        communication_flows=[agent1 > agent2],
+    )
+
+    session_context: dict[str, str] = {"initial": "test"}
 
     # Agent1 stores data
     response1 = await agency.get_response(
         "Store shared_key with value shared_value",
         recipient_agent=agent1,
+        context_override=session_context,
     )
     tool_outputs_1 = [item.output for item in response1.new_items if hasattr(item, "output")]
     assert any("Stored shared_key=shared_value" in str(output) for output in tool_outputs_1)
 
-    # Verify data is in agency context (deprecated attribute still reflects the store)
-    with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-        assert agency.user_context.get("shared_key") == "shared_value"
-        assert agency.user_context.get("initial") == "test"  # Original value preserved
+    # Verify caller's dict was not mutated and carry run-updated state forward
+    assert session_context == {"initial": "test"}
+    session_context = response1.context_wrapper.context.user_context
+    assert session_context.get("shared_key") == "shared_value"
+    assert session_context.get("initial") == "test"
 
-    # Directly ask Agent2 to retrieve the data
+    # Directly ask Agent2 to retrieve the data using the carried context
     response2 = await agency.get_response(
         "Get the value for shared_key",
         recipient_agent=agent2,
+        context_override=session_context,
     )
     tool_outputs_2 = [item.output for item in response2.new_items if hasattr(item, "output")]
     assert any("Value for shared_key: shared_value" in str(output) for output in tool_outputs_2)
 
-    # Agent2 can also store data that's visible to the agency
-    await agency.get_response(
+    # Agent2 can also store data that's carried forward in run context
+    response3 = await agency.get_response(
         "Store agent2_key with value agent2_value",
         recipient_agent=agent2,
+        context_override=session_context,
     )
 
-    # Verify Agent2's data is in agency context
-    with pytest.warns(DeprecationWarning, match="Agency.user_context"):
-        assert agency.user_context.get("agent2_key") == "agent2_value"
-        assert agency.user_context.get("shared_key") == "shared_value"  # Previous data preserved
+    session_context = response3.context_wrapper.context.user_context
+    assert session_context.get("agent2_key") == "agent2_value"
+    assert session_context.get("shared_key") == "shared_value"  # Previous data preserved
 
     # Retrieve Agent2's data directly from Agent2
     response4 = await agency.get_response(
         "Get the value for agent2_key",
         recipient_agent=agent2,
+        context_override=session_context,
     )
     tool_outputs_4 = [item.output for item in response4.new_items if hasattr(item, "output")]
     assert any("Value for agent2_key: agent2_value" in str(output) for output in tool_outputs_4)

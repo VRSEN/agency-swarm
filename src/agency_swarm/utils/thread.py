@@ -185,7 +185,14 @@ class ThreadManager:
         Args:
             load_threads_callback: Function to load message history
             save_threads_callback: Function to save message history
+
+        Raises:
+            TypeError: If either provided callback is not callable.
         """
+        if load_threads_callback is not None and not callable(load_threads_callback):
+            raise TypeError("load_threads_callback must be callable.")
+        if save_threads_callback is not None and not callable(save_threads_callback):
+            raise TypeError("save_threads_callback must be callable.")
         self._store = MessageStore()
         self._load_threads_callback = load_threads_callback
         self._save_threads_callback = save_threads_callback

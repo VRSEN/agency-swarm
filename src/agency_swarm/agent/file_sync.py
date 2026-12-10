@@ -246,15 +246,6 @@ class FileSync:
             else:
                 backoff = 0.5
 
-    def wait_for_vector_store_file_ready(
-        self, *, vector_store_id: str, file_id: str, timeout_seconds: float = 120.0
-    ) -> None:
-        """Backward-compatible wrapper for single file readiness polling."""
-        self.wait_for_vector_store_files_ready(
-            [(vector_store_id, file_id)],
-            timeout_seconds=timeout_seconds,
-        )
-
     def _wait_for_vector_store_file_absence(
         self, *, vector_store_id: str, file_id: str, timeout_seconds: float = 120.0
     ) -> None:

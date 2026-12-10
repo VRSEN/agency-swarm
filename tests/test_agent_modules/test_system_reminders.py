@@ -307,10 +307,9 @@ async def test_after_every_user_message_is_transient_in_thread_history() -> None
             AfterEveryUserMessage(lambda ctx, _agent: f"Task state: {ctx.context.user_context['task_state']}")
         ],
     )
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(agent, user_context={"task_state": "ready"})
+    agency = Agency(agent)
 
-    await agency.get_response("What is next?")
+    await agency.get_response("What is next?", context_override={"task_state": "ready"})
 
     assert _contains_text(model.recorded_inputs[0], "Task state: ready")
     history = agency.thread_manager.get_all_messages()
@@ -330,11 +329,10 @@ async def test_after_every_user_message_repeats_on_post_tool_calls() -> None:
         tools=[check_task_state],
         system_reminders="End every reply with DONE.",
     )
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(agent, user_context={"task_state": "ready"})
+    agency = Agency(agent)
 
-    await agency.get_response("Handle task-1")
-    await agency.get_response("Handle task-2")
+    await agency.get_response("Handle task-1", context_override={"task_state": "ready"})
+    await agency.get_response("Handle task-2", context_override={"task_state": "ready"})
 
     assert len(model.recorded_inputs) == 6
     for input_items in model.recorded_inputs:
@@ -374,11 +372,10 @@ async def test_every_n_tool_calls_injects_on_next_llm_call_and_resets() -> None:
         tools=[check_task_state],
         system_reminders=[EveryNToolCalls(2, "Checkpoint reminder")],
     )
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(agent, user_context={"task_state": "ready"})
+    agency = Agency(agent)
 
-    await agency.get_response("Handle task-1")
-    await agency.get_response("Handle task-2")
+    await agency.get_response("Handle task-1", context_override={"task_state": "ready"})
+    await agency.get_response("Handle task-2", context_override={"task_state": "ready"})
 
     assert len(model.recorded_inputs) == 6
     assert not _contains_text(model.recorded_inputs[0], "Checkpoint reminder")

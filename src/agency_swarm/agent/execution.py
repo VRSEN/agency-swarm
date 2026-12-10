@@ -144,7 +144,7 @@ class Execution:
                 len(processed_current_message_items),
             )
 
-            # Prepare context and store reference for potential sync-back
+            # Prepare run-scoped context
             master_context_for_run = prepare_master_context(self.agent, context_override, agency_context)
             try:
                 master_context_for_run._current_agent_run_id = current_agent_run_id
@@ -330,7 +330,6 @@ class Execution:
                 except Exception as e:
                     logger.debug(f"Failed to cache conversation starter: {e}")
 
-            # Legacy sync-back of context changes runs once in cleanup_execution (finally block below).
             return run_result
 
         finally:
@@ -339,7 +338,6 @@ class Execution:
                 cleanup_execution(
                     self.agent,
                     original_instructions,
-                    context_override,
                     agency_context,
                     master_context_for_run,
                     run_result,
@@ -592,7 +590,6 @@ class Execution:
                     cleanup_execution(
                         self.agent,
                         original_instructions,
-                        context_override,
                         agency_context,
                         master_context_for_run,
                         wrapper.final_result,

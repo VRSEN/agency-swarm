@@ -66,6 +66,7 @@ class AgencyContext:
         load_threads_callback: Callable[..., Any] | None = None,
         save_threads_callback: Callable[..., Any] | None = None,
         shared_instructions: str | None = None,
+        run_user_context: dict[str, Any] | None = None,
     ) -> None:
         self.agency_instance = agency_instance
         self.thread_manager = thread_manager
@@ -73,12 +74,8 @@ class AgencyContext:
         self.load_threads_callback = load_threads_callback
         self.save_threads_callback = save_threads_callback
         self.shared_instructions = shared_instructions
+        self.run_user_context = run_user_context
 
         if subagents:
             for agent in subagents.values():
                 self.runtime_state.subagents[agent.name.lower()] = agent
-
-    @property
-    def subagents(self) -> dict[str, "Agent"]:
-        """Retained for backward compatibility."""
-        return {agent.name: agent for agent in self.runtime_state.subagents.values()}

@@ -25,7 +25,6 @@ from agency_swarm.agent import (
     apply_framework_defaults,
     load_tools_from_folder,
     normalize_agent_tool_definitions,
-    normalize_input_guardrail_error_kwargs,
     normalize_openrouter_model,
     parse_schemas,
     separate_kwargs,
@@ -173,8 +172,6 @@ class Agent(BaseAgent[MasterContext]):
             conversation_starters (list[str] | None): Conversation starters for this agent.
             quick_replies (list[str] | None): Additional first-message prompts eligible for cache replay.
             cache_conversation_starters (bool): Enable cached conversation starters from .agency_swarm.
-            send_message_tool_class (type | None): DEPRECATED. Configure SendMessage tool classes via
-                `communication_flows` on `Agency` instead of setting this per agent.
             include_search_results (bool): Include search results in FileSearchTool output for citation extraction.
                 Defaults to False.
             include_web_search_sources (bool): Include source URLs from `WebSearchTool` calls.
@@ -221,7 +218,6 @@ class Agent(BaseAgent[MasterContext]):
         # shared HTTP client to the running loop before any run can use it.
         install_loop_scoped_http_client()
 
-        normalize_input_guardrail_error_kwargs(kwargs)
         validate_no_deprecated_agent_kwargs(kwargs)
         normalize_agent_tool_definitions(kwargs)
         normalize_openrouter_model(kwargs)
@@ -270,7 +266,6 @@ class Agent(BaseAgent[MasterContext]):
         self.quick_replies = _validate_quick_replies(quick_replies)
         cache_enabled = current_agent_params.get("cache_conversation_starters", False)
         self.cache_conversation_starters = _validate_cache_conversation_starters(cache_enabled)
-        self.send_message_tool_class = current_agent_params.get("send_message_tool_class")
         self.include_search_results = current_agent_params.get("include_search_results", False)
         self.include_web_search_sources = bool(current_agent_params.get("include_web_search_sources", True))
         self.validation_attempts = int(current_agent_params.get("validation_attempts", 1))
@@ -398,16 +393,6 @@ class Agent(BaseAgent[MasterContext]):
     def tool_concurrency_manager(self) -> ToolConcurrencyManager:
         """Provides access to the agent's tool concurrency manager."""
         return self._tool_concurrency_manager
-
-    @property
-    def throw_input_guardrail_error(self) -> bool:
-        """Backward-compatible alias for `raise_input_guardrail_error`."""
-        return self.raise_input_guardrail_error
-
-    @throw_input_guardrail_error.setter
-    def throw_input_guardrail_error(self, value: bool) -> None:
-        """Backward-compatible alias for `raise_input_guardrail_error`."""
-        self.raise_input_guardrail_error = bool(value)
 
     async def get_all_tools(self, run_context: RunContextWrapper[MasterContext]) -> list[Tool]:
         """Include agency-scoped runtime tools alongside static tools."""

@@ -4,15 +4,29 @@ on:
   push:
     branches:
       - main
-  pull_request:
     paths:
       - ".github/workflows/tests.yml"
       - "Makefile"
+      - "hatch_build.py"
       - "pyproject.toml"
       - "uv.lock"
       - "src/**"
       - "tests/**"
       - "examples/**"
+  pull_request:
+    paths:
+      - ".github/workflows/tests.yml"
+      - "Makefile"
+      - "hatch_build.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "src/**"
+      - "tests/**"
+      - "examples/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

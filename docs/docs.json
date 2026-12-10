@@ -255,6 +255,56 @@
   "seo": {
     "indexing": "navigable"
   },
+  "redirects": [
+    {
+      "source": "/migration/v0-to-v1",
+      "destination": "/migration/guide"
+    },
+    {
+      "source": "/migration/migration-guide",
+      "destination": "/migration/guide"
+    },
+    {
+      "source": "/migration-guide-v0-to-v1",
+      "destination": "/migration/guide"
+    },
+    {
+      "source": "/migration/v1-to-v2",
+      "destination": "/migration/v2"
+    },
+    {
+      "source": "/references/api-reference",
+      "destination": "/references/api"
+    },
+    {
+      "source": "/core-framework/tools/mcp",
+      "destination": "/core-framework/tools/mcp-integration"
+    },
+    {
+      "source": "/welcome/agency-swarm-vs-other-frameworks",
+      "destination": "/welcome/ai-agency-vs-other-frameworks"
+    },
+    {
+      "source": "/welcome/additional-features/streaming",
+      "destination": "/additional-features/streaming"
+    },
+    {
+      "source": "/welcome/additional-features/fastapi-integration",
+      "destination": "/additional-features/fastapi-integration"
+    },
+    {
+      "source": "/welcome/additional-features/deployment-to-production",
+      "destination": "/additional-features/deployment-to-production"
+    },
+    {
+      "source": "/core-framework/agencies/agencies",
+      "destination": "/core-framework/agencies/overview"
+    },
+    {
+      "source": "/core-framework/agencies/third-party-agents",
+      "destination": "/core-framework/third-party-agents/overview"
+    }
+  ],
   "footer": {
     "socials": {
       "website": "https://vrsen.ai",

@@ -139,9 +139,22 @@ def _apply_request_model_settings_extra_args(agent: Agent, config: ClientConfig)
     max_tokens = extra_args.pop("max_tokens", None)
     if isinstance(max_tokens, int):
         current.max_tokens = max_tokens
+    _apply_context_management_extra_arg(current, extra_args)
 
     current.extra_args = extra_args or None
     agent.model_settings = current
+
+
+def _apply_context_management_extra_arg(current: ModelSettings, extra_args: dict[str, Any]) -> None:
+    """Move `context_management` out of `extra_args` so OpenAI Responses does not see it twice."""
+    if "context_management" not in extra_args:
+        return
+    context_management = extra_args.pop("context_management")
+    if context_management is None or isinstance(context_management, list):
+        current.context_management = context_management
+    else:
+        extra_args["context_management"] = context_management
+        current.context_management = None
 
 
 def _request_model_name(agent: Agent) -> str:
