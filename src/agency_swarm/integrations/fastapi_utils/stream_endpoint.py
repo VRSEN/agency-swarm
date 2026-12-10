@@ -25,7 +25,6 @@ from agency_swarm.integrations.fastapi_utils.message_builders import (
 )
 from agency_swarm.integrations.fastapi_utils.oauth_helpers import (
     _clear_oauth_request_context,
-    _encode_oauth,
     _ensure_request_oauth_config,
     _no_oauth_user_id,
     _requires_oauth_agent_state_restore,
@@ -204,7 +203,7 @@ def make_stream_endpoint(
                     file_ids=combined_file_ids,
                 )
                 active_run = ActiveRun(stream, agency_instance, initial_message_count)
-                lifecycle = _StreamLifecycle(agency_instance, stream, oauth_runtime, _encode_oauth, active_run)
+                lifecycle = _StreamLifecycle(agency_instance, stream, oauth_runtime, active_run)
                 await run_registry.register(run_id, active_run)
                 yield f"event: meta\ndata: {json.dumps({'run_id': run_id})}\n\n"
                 async for event in lifecycle.events():

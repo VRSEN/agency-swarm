@@ -6,7 +6,9 @@ state; it does not implement a second agent runner.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable
+import json
+from collections.abc import AsyncGenerator, Awaitable
+from typing import Any
 
 from agents.stream_events import StreamEvent
 
@@ -27,13 +29,11 @@ class _StreamLifecycle:
         agency: Agency,
         stream: StreamingRunResponse,
         oauth_runtime: FastAPIOAuthRuntime | None,
-        encode_oauth: Callable[[dict], str | None],
         active_run: ActiveRun | None = None,
     ) -> None:
         self.agency = agency
         self.stream = stream
         self.oauth_runtime = oauth_runtime
-        self.encode_oauth = encode_oauth
         self.active_run = active_run
         self._tasks: set[asyncio.Task] = set()
         self._oauth_task: asyncio.Task | None = None
@@ -79,7 +79,7 @@ class _StreamLifecycle:
             self._tasks.discard(task)
             payload = task.result()
             _update_oauth_pending(self._pending, payload)
-            frame = self.encode_oauth(payload)
+            frame = _encode_oauth(payload)
             if self.oauth_runtime is not None:
                 self._oauth_task = self._spawn(self.oauth_runtime.next_event())
             if frame is not None:
@@ -154,3 +154,15 @@ class _StreamLifecycle:
         if self._close_task is None:
             self._close_task = asyncio.create_task(self._close())
         await _wait_for_cleanup(self._close_task)
+
+
+def _encode_oauth(payload: dict[str, Any]) -> str | None:
+    event_type = payload.get("type")
+    data = {"state": payload.get("state"), "server": payload.get("server")}
+    if event_type == "oauth_redirect":
+        data["auth_url"] = payload.get("auth_url")
+    elif event_type == "oauth_status":
+        data["status"] = payload.get("status")
+    else:
+        return None
+    return f"event: {event_type}\ndata: {json.dumps(data)}\n\n"

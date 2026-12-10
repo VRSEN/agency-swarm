@@ -8,7 +8,6 @@ import pytest
 from agency_swarm import Agency, Agent
 from agency_swarm.agent.execution_stream_response import StreamingRunResponse
 from agency_swarm.integrations.fastapi_utils import endpoint_handlers
-from agency_swarm.integrations.fastapi_utils.oauth_helpers import _encode_oauth
 from agency_swarm.integrations.fastapi_utils.oauth_support import FastAPIOAuthRuntime, OAuthStateRegistry
 from agency_swarm.integrations.fastapi_utils.stream_lifecycle import _StreamLifecycle
 
@@ -27,7 +26,7 @@ async def test_authorization_cancels_keepalive_before_streaming(monkeypatch: pyt
 
     monkeypatch.setattr(endpoint_handlers, "attach_persistent_mcp_servers", connect)
     monkeypatch.setattr(endpoint_handlers, "OAUTH_KEEPALIVE_SECONDS", 3600)
-    lifecycle = _StreamLifecycle(agency, StreamingRunResponse(source()), runtime, _encode_oauth)
+    lifecycle = _StreamLifecycle(agency, StreamingRunResponse(source()), runtime)
     iterator = lifecycle.events()
     frames = [await anext(iterator), await anext(iterator)]
     await runtime._put_event({"type": "oauth_status", "state": "state-1", "status": "authorized"})
