@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from pathlib import Path
 
 from agents import TResponseInputItem
@@ -12,6 +12,8 @@ from agents.exceptions import OutputGuardrailTripwireTriggered
 from fastapi import Depends, Request
 from fastapi.responses import StreamingResponse
 from openai import AsyncOpenAI
+from starlette.background import BackgroundTask
+from starlette.types import Receive, Scope, Send
 
 from agency_swarm import Agency
 from agency_swarm.integrations.fastapi_utils import endpoint_handlers
@@ -37,7 +39,6 @@ from agency_swarm.integrations.fastapi_utils.request_lifecycle import _wait_for_
 from agency_swarm.integrations.fastapi_utils.request_models import BaseRequest
 from agency_swarm.integrations.fastapi_utils.run_registry import ActiveRun, ActiveRunRegistry
 from agency_swarm.integrations.fastapi_utils.stream_lifecycle import _StreamLifecycle
-from agency_swarm.integrations.fastapi_utils.stream_response import _OwnedStreamingResponse
 from agency_swarm.messages import MessageFilter
 from agency_swarm.utils.serialization import serialize
 from agency_swarm.utils.usage_tracking import (
@@ -47,6 +48,31 @@ from agency_swarm.utils.usage_tracking import (
 
 # Keep the pre-split logger name so log records are unchanged.
 logger = logging.getLogger("agency_swarm.integrations.fastapi_utils.endpoint_handlers")
+
+
+class _OwnedStreamingResponse(StreamingResponse):
+    """Close the body and request even when ASGI send fails before iteration."""
+
+    def __init__(
+        self,
+        body: AsyncGenerator[str],
+        cleanup: Callable[[], Awaitable[None]],
+        *,
+        media_type: str,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(body, media_type=media_type, headers=headers, background=BackgroundTask(cleanup))
+        self._owned_body = body
+        self._cleanup = cleanup
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            try:
+                await _wait_for_cleanup(asyncio.create_task(self._owned_body.aclose()))
+            finally:
+                await self._cleanup()
 
 
 # Streaming SSE endpoint
