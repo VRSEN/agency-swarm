@@ -1,6 +1,5 @@
 # --- Agency visualization and demo methods ---
 import logging
-import warnings
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
@@ -135,16 +134,6 @@ def get_metadata(agency: "Agency", include_tools: bool = True) -> dict[str, Any]
     return agency_data
 
 
-def get_agency_structure(agency: "Agency", include_tools: bool = True) -> dict[str, Any]:
-    """Deprecated: use get_agency_graph instead."""
-    warnings.warn(
-        "get_agency_structure is deprecated; use get_agency_graph instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return get_agency_graph(agency, include_tools)
-
-
 def visualize(
     agency: "Agency",
     output_file: str = "agency_visualization.html",
@@ -180,13 +169,6 @@ def tui(agency: "Agency", show_reasoning: bool | None = None, reload: bool = Tru
         reload: If True, watch for file changes and automatically restart on changes.
     """
     start_tui(agency, show_reasoning=show_reasoning, reload=reload)
-
-
-def terminal_demo(agency: "Agency", show_reasoning: bool | None = None, reload: bool = True) -> None:
-    """
-    Backward-compatible alias for `tui()`.
-    """
-    tui(agency, show_reasoning=show_reasoning, reload=reload)
 
 
 def copilot_demo(

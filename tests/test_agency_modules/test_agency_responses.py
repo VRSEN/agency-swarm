@@ -149,11 +149,15 @@ async def test_agency_get_response_preserves_oauth_hooks_with_hooks_override() -
         "OAuthAgent",
         mcp_servers=[MCPServerOAuth(url="http://localhost:8001/mcp", name="github")],
     )
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(oauth_agent, user_context={"user_id": "agency-user"})
+    agency = Agency(oauth_agent)
     hooks_override = OAuthContextRecordingHooks()
 
-    result = await agency.get_response("Test message", "OAuthAgent", hooks_override=hooks_override)
+    result = await agency.get_response(
+        "Test message",
+        "OAuthAgent",
+        context_override={"user_id": "agency-user"},
+        hooks_override=hooks_override,
+    )
 
     assert result.final_output == "Test response"
     assert hooks_override.user_ids_on_start == ["agency-user"]
@@ -246,11 +250,15 @@ async def test_agency_get_response_stream_preserves_oauth_hooks_with_hooks_overr
         "OAuthAgent",
         mcp_servers=[MCPServerOAuth(url="http://localhost:8001/mcp", name="github")],
     )
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(oauth_agent, user_context={"user_id": "agency-user"})
+    agency = Agency(oauth_agent)
     hooks_override = OAuthContextRecordingHooks()
 
-    stream = agency.get_response_stream("Test message", "OAuthAgent", hooks_override=hooks_override)
+    stream = agency.get_response_stream(
+        "Test message",
+        "OAuthAgent",
+        context_override={"user_id": "agency-user"},
+        hooks_override=hooks_override,
+    )
     async for _event in stream:
         pass
 
@@ -283,10 +291,12 @@ async def test_agency_user_context_isolates_oauth_tokens_through_tool_driver(tmp
                 tools=[store_data],
                 mcp_servers=[MCPServerOAuth(url="http://127.0.0.1:1/mcp", name="oauth")],
             )
-            with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-                agency = Agency(agent, oauth_token_path=str(tmp_path), user_context={"user_id": user_id})
+            agency = Agency(agent, oauth_token_path=str(tmp_path))
 
-            result = await agency.get_response(f"store token with value {token}")
+            result = await agency.get_response(
+                f"store token with value {token}",
+                context_override={"user_id": user_id},
+            )
             bucket_names.append(result.final_output)
 
         expected_buckets = [
@@ -419,9 +429,8 @@ async def test_agency_get_response_sets_oauth_user_context_before_persistent_att
 
     monkeypatch.setattr("agency_swarm.agency.responses.attach_persistent_mcp_servers", _capture_attach)
 
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(mock_agent, user_context={"user_id": "agency-user"})
-    await agency.get_response("Test message", "MockAgent")
+    agency = Agency(mock_agent)
+    await agency.get_response("Test message", "MockAgent", context_override={"user_id": "agency-user"})
 
     assert observed == ["agency-user"]
     assert get_oauth_user_id() is None
@@ -437,9 +446,8 @@ async def test_agency_get_response_stream_sets_oauth_user_context_before_persist
 
     monkeypatch.setattr("agency_swarm.agency.responses.attach_persistent_mcp_servers", _capture_attach)
 
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        agency = Agency(mock_agent, user_context={"user_id": "stream-user"})
-    stream = agency.get_response_stream("Test message", "MockAgent")
+    agency = Agency(mock_agent)
+    stream = agency.get_response_stream("Test message", "MockAgent", context_override={"user_id": "stream-user"})
     async for _event in stream:
         pass
 
@@ -459,9 +467,8 @@ async def test_agency_get_response_restores_existing_oauth_user_context(monkeypa
 
     set_oauth_user_id("request-user")
     try:
-        with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-            agency = Agency(mock_agent, user_context={"user_id": "agency-user"})
-        await agency.get_response("Test message", "MockAgent")
+        agency = Agency(mock_agent)
+        await agency.get_response("Test message", "MockAgent", context_override={"user_id": "agency-user"})
         assert get_oauth_user_id() == "request-user"
     finally:
         set_oauth_user_id(None)
@@ -481,9 +488,8 @@ async def test_agency_get_response_stream_restores_existing_oauth_user_context(m
 
     set_oauth_user_id("request-user")
     try:
-        with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-            agency = Agency(mock_agent, user_context={"user_id": "stream-user"})
-        stream = agency.get_response_stream("Test message", "MockAgent")
+        agency = Agency(mock_agent)
+        stream = agency.get_response_stream("Test message", "MockAgent", context_override={"user_id": "stream-user"})
         async for _event in stream:
             pass
         assert get_oauth_user_id() == "request-user"

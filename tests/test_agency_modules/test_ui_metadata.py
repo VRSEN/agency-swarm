@@ -111,14 +111,6 @@ class TestMetadataDetails:
         labels = [n["data"]["label"] for n in tool_nodes]
         assert "tavily-server" in labels and "youtube-server" in labels
 
-    def test_get_agency_structure_deprecated_alias(self):
-        agency = Agency(Agent(name="CEO", instructions="test"))
-
-        with pytest.warns(DeprecationWarning, match="get_agency_structure"):
-            structure = agency.get_agency_structure()
-
-        assert structure == agency.get_agency_graph()
-
 
 def test_copilot_demo_launcher_sets_client_facing_backend_url():
     """Copilot demo must not use 0.0.0.0 or trailing slash for the frontend URL."""

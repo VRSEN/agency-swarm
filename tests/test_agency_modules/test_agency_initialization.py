@@ -90,7 +90,8 @@ def test_agency_minimal_initialization(mock_agent):
     agency = Agency(mock_agent)
     assert agency.agents == {"MockAgent": mock_agent}
     assert agency.shared_instructions is None or agency.shared_instructions == ""
-    assert agency.persistence_hooks is None
+    assert not hasattr(agency, "persistence_hooks")
+    assert not hasattr(agency_swarm, "PersistenceHooks")
 
 
 def test_agency_initialization_with_flows(mock_agent, mock_agent2):
@@ -108,8 +109,8 @@ def test_agency_initialization_shared_instructions(mock_agent):
     assert agency.shared_instructions == instructions_content
 
 
-def test_agency_initialization_persistence_hooks(mock_agent):
-    """Test Agency initialization with persistence hooks."""
+def test_agency_initialization_thread_callbacks(mock_agent):
+    """Test Agency initialization passes thread callbacks directly to ThreadManager."""
     saved_messages = []
 
     def mock_load_cb():
@@ -119,9 +120,19 @@ def test_agency_initialization_persistence_hooks(mock_agent):
         saved_messages.append(messages)
 
     agency = Agency(mock_agent, load_threads_callback=mock_load_cb, save_threads_callback=mock_save_cb)
-    assert agency.persistence_hooks is not None
-    # The callbacks are passed to ThreadManager and PersistenceHooks, not stored directly
+    assert not hasattr(agency, "persistence_hooks")
+    assert agency.thread_manager._load_threads_callback is mock_load_cb
+    assert agency.thread_manager._save_threads_callback is mock_save_cb
     assert saved_messages == []
+
+
+def test_agency_initialization_rejects_non_callable_thread_callbacks(mock_agent):
+    """ThreadManager fails fast when a provided persistence callback is not callable."""
+    with pytest.raises(TypeError, match="load_threads_callback must be callable"):
+        Agency(mock_agent, load_threads_callback="invalid-load-callback")  # type: ignore[arg-type]
+
+    with pytest.raises(TypeError, match="save_threads_callback must be callable"):
+        Agency(mock_agent, save_threads_callback="invalid-save-callback")  # type: ignore[arg-type]
 
 
 def test_agency_duplicate_agent_names_forbidden():
@@ -194,16 +205,25 @@ def test_agency_rejects_global_model(mock_agent):
         Agency(mock_agent, model="gpt-4o")
 
 
+def test_agency_rejects_user_context(mock_agent):
+    """Removed agency-level user_context parameter and attribute fail fast."""
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'user_context'"):
+        Agency(mock_agent, user_context={"plan": "pro"})
+
+    agency = Agency(mock_agent)
+    assert not hasattr(agency, "user_context")
+
+
 class _CustomSendMessage(SendMessage):
     pass
 
 
 def test_agency_send_message_tool_class_does_not_mutate_agent(mock_agent):
-    """Agency-level SendMessage fallback should not mutate Agent state."""
-    sentinel = object()
-    mock_agent.send_message_tool_class = sentinel
-    Agency(mock_agent, send_message_tool_class=_CustomSendMessage)
-    assert mock_agent.send_message_tool_class is sentinel
+    """Agency-level SendMessage fallback should stay on Agency and not attach to Agent."""
+    assert not hasattr(mock_agent, "send_message_tool_class")
+    agency = Agency(mock_agent, send_message_tool_class=_CustomSendMessage)
+    assert agency.send_message_tool_class is _CustomSendMessage
+    assert not hasattr(mock_agent, "send_message_tool_class")
 
 
 def test_agency_warmup_failure_does_not_abort_initialization(tmp_path, monkeypatch) -> None:

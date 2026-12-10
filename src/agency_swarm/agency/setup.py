@@ -2,7 +2,6 @@
 import dataclasses
 import inspect
 import logging
-import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,12 +14,11 @@ from agency_swarm.agent.agent_flow import AgentFlow
 from agency_swarm.agent.context_types import AgentRuntimeState
 from agency_swarm.agent.core import Agent
 from agency_swarm.tools import BaseTool, ToolFactory
-from agency_swarm.tools.send_message import Handoff, SendMessage, SendMessageHandoff
+from agency_swarm.tools.send_message import Handoff, SendMessage
 from agency_swarm.utils.dry_run import is_dry_run
 from agency_swarm.utils.files import get_external_caller_directory
 
 logger = logging.getLogger(__name__)
-_warned_deprecated_send_message_handoff = False
 
 
 def _validate_communication_tool_class(tool_class: type) -> None:
@@ -282,19 +280,6 @@ def configure_agents(agency: "Agency", defined_communication_flows: list[tuple[A
                         if isinstance(effective_tool_class, Handoff) or (
                             isinstance(effective_tool_class, type) and issubclass(effective_tool_class, Handoff)
                         ):
-                            global _warned_deprecated_send_message_handoff
-                            if (
-                                not _warned_deprecated_send_message_handoff
-                                and isinstance(effective_tool_class, type)
-                                and issubclass(effective_tool_class, SendMessageHandoff)
-                            ):
-                                warnings.warn(
-                                    "SendMessageHandoff is deprecated; use Handoff instead.",
-                                    DeprecationWarning,
-                                    stacklevel=3,
-                                )
-                                _warned_deprecated_send_message_handoff = True
-
                             handoff_instance = effective_tool_class().create_handoff(recipient_agent=recipient_agent)
                             handoff_instance._agency_swarm_tool_class = effective_tool_class
                             runtime_state.handoffs.append(handoff_instance)
