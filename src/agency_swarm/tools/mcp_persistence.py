@@ -11,6 +11,7 @@ propagation into the worker task, OAuth on-demand connection, and OAuth-aware ti
 """
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import threading
@@ -35,6 +36,8 @@ _OAUTH_LIST_TOOLS_TIMEOUT_SECONDS = 620.0
 _OAUTH_LIST_TOOLS_TIMEOUT_GRACE_SECONDS = 20.0
 # Extra caller-side wait so the SDK's in-task lifecycle timeout fires first.
 _LIFECYCLE_AWAIT_GRACE_SECONDS = 5.0
+# Allow mcp stdio_client's bounded EOF (2s) + SIGTERM->SIGKILL (2s) teardown to complete.
+_FORCE_CANCEL_GRACE_SECONDS = 5.0
 
 
 class PersistentMCPServerManager:
@@ -174,8 +177,51 @@ class PersistentMCPServerManager:
             )
         except TimeoutError:
             logger.warning("Timed out waiting for MCP server '%s' cleanup; forcing shutdown", server_name)
+            await self._force_cancel_binding(state)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Error during MCP server '%s' shutdown: %s", server_name, exc)
+
+    async def _force_cancel_binding(self, state: _ServerBinding) -> None:
+        """Cancel stuck SDK worker tasks on the background loop after a cleanup timeout."""
+        if self._bg_loop is None or not self._bg_loop.is_running():
+            return
+
+        async def _cancel_workers() -> None:
+            workers = list(state.manager._workers.values())
+            await asyncio.gather(
+                *(self._cancel_worker(worker) for worker in workers),
+                return_exceptions=True,
+            )
+
+        with contextlib.suppress(TimeoutError, Exception):
+            await self._await_future(
+                self._submit_to_loop(_cancel_workers()),
+                timeout=_FORCE_CANCEL_GRACE_SECONDS + 1.0,
+            )
+
+    @staticmethod
+    async def _cancel_worker(worker: Any) -> None:
+        task = getattr(worker, "_task", None)
+        if not isinstance(task, asyncio.Task) or task.done():
+            return
+        cleanup_task: asyncio.Task[None] | None = None
+        if not getattr(worker, "is_stopping", False):
+            cleanup_task = asyncio.create_task(worker.cleanup(_FORCE_CANCEL_GRACE_SECONDS))
+        task.cancel()
+        try:
+            _, pending = await asyncio.wait({task}, timeout=_FORCE_CANCEL_GRACE_SECONDS)
+            if pending:
+                task.cancel()
+                await asyncio.wait({task}, timeout=0.5)
+            if task.done() and not task.cancelled():
+                task.exception()
+        finally:
+            if cleanup_task is not None:
+                if not cleanup_task.done():
+                    cleanup_task.cancel()
+                    await asyncio.wait({cleanup_task}, timeout=0.5)
+                if cleanup_task.done() and not cleanup_task.cancelled():
+                    cleanup_task.exception()
 
     def _has_live_session(self, real_server: Any) -> bool:
         return getattr(real_server, "session", None) is not None or bool(
@@ -405,13 +451,11 @@ class PersistentMCPServerManager:
 
         return self._submit_to_loop(_run())
 
-    async def _await_future(self, fut: Future, timeout: float | None = None) -> Any:  # noqa: ANN401
-        loop = asyncio.get_running_loop()
-
-        def _get_result():
-            return fut.result(timeout=timeout)
-
-        return await loop.run_in_executor(None, _get_result)
+    async def _await_future(self, fut: Future[Any], timeout: float | None = None) -> Any:  # noqa: ANN401
+        wrapped = asyncio.wrap_future(fut, loop=asyncio.get_running_loop())
+        if timeout is None:
+            return await wrapped
+        return await asyncio.wait_for(wrapped, timeout=timeout)
 
     def mark_atexit_registered(self) -> bool:
         with self._registration_lock:

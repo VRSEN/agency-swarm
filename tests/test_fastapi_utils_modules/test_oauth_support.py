@@ -17,7 +17,6 @@ from agency_swarm.agent.tools import add_tool
 from agency_swarm.integrations.fastapi_utils import endpoint_handlers
 from agency_swarm.integrations.fastapi_utils.endpoint_handlers import (
     ActiveRunRegistry,
-    make_agui_chat_endpoint,
     make_cancel_endpoint,
     make_response_endpoint,
     make_stream_endpoint,
@@ -31,7 +30,7 @@ from agency_swarm.integrations.fastapi_utils.oauth_support import (
     is_oauth_server,
 )
 from agency_swarm.integrations.fastapi_utils.override_policy import RequestOverridePolicy
-from agency_swarm.mcp.oauth import MCPServerOAuth, get_oauth_user_id
+from agency_swarm.mcp.oauth import MCPServerOAuth
 from agency_swarm.tools.concurrency import ToolConcurrencyManager
 from agency_swarm.tools.mcp_manager import attach_persistent_mcp_servers, restore_hosted_mcp_oauth_tools
 
@@ -1466,123 +1465,6 @@ async def test_get_response_rejects_hosted_mcp_tool_without_streaming() -> None:
         await endpoint(req, token=None, user_id="user-1")
     assert excinfo.value.status_code == 400
     assert "get_response_stream" in excinfo.value.detail
-
-
-@pytest.mark.asyncio
-async def test_agui_endpoint_enables_hosted_mcp_oauth_when_opted_in(monkeypatch) -> None:
-    """AG-UI endpoint should propagate hosted MCP OAuth opt-in into request runtime setup."""
-
-    class DummyRequest:
-        def __init__(self) -> None:
-            self.messages = None
-            self.chat_history = [{"role": "user", "content": "hello"}]
-            self.file_ids = None
-            self.file_urls = None
-            self.user_context = None
-            self.additional_instructions = None
-            self.client_config = None
-            self.thread_id = "thread-1"
-            self.run_id = "run-1"
-
-    hosted_mcp = enable_hosted_mcp_tool_oauth(
-        HostedMCPTool(
-            tool_config=Mcp(
-                type="mcp",
-                server_label="demo",
-                server_url="https://example.com/mcp",
-            )
-        )
-    )
-
-    class DummyAgent:
-        def __init__(self) -> None:
-            self.mcp_servers = []
-            self.tools = [hosted_mcp]
-
-    class DummyAgency:
-        def __init__(self) -> None:
-            self.agents = {"demo": DummyAgent()}
-            self.user_context = {}
-            self.entry_points = [next(iter(self.agents.values()))]
-
-        async def get_response_stream(self, *args, **kwargs):
-            if False:
-                yield None
-
-    attach_seen: dict[str, bool] = {}
-
-    async def _capture_attach(agency) -> None:  # noqa: ANN001
-        agent = agency.agents["demo"]
-        attach_seen["enabled"] = getattr(agent, "_hosted_mcp_oauth_enabled", False)
-        attach_seen["has_factory"] = callable(getattr(agent, "mcp_oauth_handler_factory", None))
-
-    monkeypatch.setattr(
-        "agency_swarm.integrations.fastapi_utils.endpoint_handlers.attach_persistent_mcp_servers",
-        _capture_attach,
-    )
-
-    def agency_factory(load_threads_callback=None):
-        return DummyAgency()
-
-    endpoint = make_agui_chat_endpoint(
-        DummyRequest,
-        agency_factory,
-        lambda *args, **kwargs: None,
-        oauth_config=FastAPIOAuthConfig(
-            OAuthStateRegistry(),
-            user_id_dependency=lambda: "test-user",
-            enable_hosted_mcp_oauth=True,
-        ),
-    )
-
-    response = await endpoint(DummyRequest(), token=None, user_id="user-1")
-    async for _ in response.body_iterator:
-        pass
-
-    assert attach_seen == {"enabled": True, "has_factory": True}
-
-
-@pytest.mark.asyncio
-async def test_agui_endpoint_clears_oauth_user_context_after_stream() -> None:
-    """AG-UI stream cleanup should not leak OAuth identity into later async work."""
-
-    class DummyRequest:
-        def __init__(self) -> None:
-            self.messages = None
-            self.chat_history = [{"role": "user", "content": "hello"}]
-            self.file_ids = None
-            self.file_urls = None
-            self.user_context = None
-            self.additional_instructions = None
-            self.client_config = None
-            self.thread_id = "thread-1"
-            self.run_id = "run-1"
-
-    class DummyAgency:
-        def __init__(self) -> None:
-            self.agents = {}
-            self.user_context = {}
-            self.entry_points = []
-
-        async def get_response_stream(self, *args, **kwargs):
-            if False:
-                yield None
-
-    def agency_factory(load_threads_callback=None):
-        return DummyAgency()
-
-    endpoint = make_agui_chat_endpoint(
-        DummyRequest,
-        agency_factory,
-        lambda *args, **kwargs: None,
-        oauth_config=FastAPIOAuthConfig(OAuthStateRegistry(), user_id_dependency=lambda: "test-user"),
-    )
-
-    response = await endpoint(DummyRequest(), token=None, user_id="user-1")
-    async for _ in response.body_iterator:
-        pass
-
-    assert get_oauth_user_id() is None
 
 
 @pytest.mark.asyncio

@@ -61,7 +61,6 @@ class Agency:
 - **`entry_points`** (list[Agent]): Agents designated as entry points for external interaction
 - **`thread_manager`** (ThreadManager): Manager responsible for handling conversation threads
 - **`event_stream_merger`** (EventStreamMerger): Aggregates streaming events from concurrent agent runs
-- **`persistence_hooks`** (PersistenceHooks | None): Optional hooks for loading/saving thread state
 - **`shared_instructions`** (str | None): Instructions prepended to every agent's system prompt
 - **`shared_tools`** (list[Tool] | None): Tool instances or BaseTool classes shared with all agents
 - **`shared_tools_folder`** (str | None): Path to folder containing shared tool files
@@ -176,7 +175,6 @@ def run_fastapi(
     port: int = 8000,
     app_token_env: str = "APP_TOKEN",
     cors_origins: list[str] | None = None,
-    enable_agui: bool = False,
     enable_realtime: bool = False,
     realtime_options: dict[str, Any] | None = None,
     oauth_user_id_dependency: OAuthUserIdDependency | None = None,
@@ -190,7 +188,6 @@ def run_fastapi(
         port: Port number to bind the server
         app_token_env: Environment variable name for authentication token
         cors_origins: List of allowed CORS origins
-        enable_agui: Enable Agency UI interface
         enable_realtime: Mount `/<agency_name>/realtime` websocket routes
         realtime_options: Optional realtime overrides (for example provider/model/voice)
         oauth_user_id_dependency: Trusted authentication dependency required for OAuth-enabled agencies.
@@ -257,19 +254,6 @@ def visualize(
 def tui(self, show_reasoning: bool | None = None, reload: bool = True) -> None:
     """
     Run the terminal UI for the agency (set reload=False to disable hot reload on file changes).
-    """
-```
-
-```python copilot_demo
-def copilot_demo(
-    self,
-    host: str = "127.0.0.1",
-    port: int = 8000,
-    frontend_port: int = 3000,
-    cors_origins: list[str] | None = None,
-) -> None:
-    """
-    Run the bundled copilot demo for the agency.
     """
 ```
 

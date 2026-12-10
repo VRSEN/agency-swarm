@@ -38,7 +38,7 @@ from agency_swarm.tools.mcp_manager import default_mcp_manager
 from agency_swarm.tools.send_message import Handoff
 
 from .execution_guardrails import append_guardrail_feedback, extract_guardrail_texts
-from .run_context import get_agency_user_context_store, resolve_latest_shared_instructions, sync_context_back_to_agency
+from .run_context import resolve_latest_shared_instructions
 
 if TYPE_CHECKING:
     from agency_swarm.agent.core import AgencyContext, Agent
@@ -98,9 +98,6 @@ async def perform_single_run(
     return result
 
 
-# perform_streamed_run moved to execution_streaming.py
-
-
 async def run_with_guardrails(
     *,
     agent: "Agent",
@@ -157,6 +154,7 @@ async def run_with_guardrails(
             attempts_remaining -= 1
             # Retry with no new input: the session replays the store slice, which
             # now includes the persisted guardrail feedback.
+            session.reset_current_agent()
             input_items = []
             continue
         except InputGuardrailTripwireTriggered as e:
@@ -233,17 +231,22 @@ def prepare_master_context(
         return MasterContext(
             thread_manager=thread_manager,
             agents={agent.name: agent},  # Only include self
-            user_context=context_override or {},
+            user_context=dict(context_override) if context_override else {},
             current_agent_name=agent.name,
             shared_instructions=shared_instructions_for_run,
             agent_runtime_state={agent.name: AgentRuntimeState(agent.tool_concurrency_manager)},
         )
 
-    # Use the agency store reference for persistence, or create merged copy if override provided
-    base_user_context = get_agency_user_context_store(agency_instance)
-    if base_user_context is None:
-        base_user_context = {}
-    user_context = {**base_user_context, **context_override} if context_override else base_user_context
+    # Preserve live run-scoped context across send_message sub-agent calls;
+    # top-level runs start from a shallow copy of context_override (or an empty dict).
+    if agency_context.run_user_context is not None:
+        user_context = (
+            {**agency_context.run_user_context, **context_override}
+            if context_override
+            else agency_context.run_user_context
+        )
+    else:
+        user_context = dict(context_override) if context_override else {}
 
     runtime_state_map = getattr(agency_instance, "_agent_runtime_state", {})
     if not isinstance(runtime_state_map, dict):
@@ -431,7 +434,6 @@ def _validate_agency_for_delegation(
 def cleanup_execution(
     agent: "Agent",
     original_instructions: str | Callable | None,
-    context_override: dict[str, Any] | None,
     agency_context: "AgencyContext | None",
     master_context_for_run: MasterContext,
     run_result: RunResult | RunResultStreaming | None = None,
@@ -441,9 +443,6 @@ def cleanup_execution(
         suspend_system_reminder_run_state(master_context_for_run, run_result.context_wrapper)
     else:
         clear_system_reminder_run_state(master_context_for_run)
-
-    # Sync back context changes if we used a merged context due to override
-    sync_context_back_to_agency(context_override, agency_context, master_context_for_run)
 
     # Always restore original instructions
     agent.instructions = original_instructions

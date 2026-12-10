@@ -92,23 +92,7 @@ def _stateful_factory(
 def _post_request(client: TestClient, endpoint_kind: str):
     if endpoint_kind == "response":
         return client.post("/test_agency/get_response", json={"message": "hello"})
-    if endpoint_kind == "stream":
-        return client.post("/test_agency/get_response_stream", json={"message": "hello"})
-
-    payload: dict[str, Any] = {
-        "thread_id": "test-thread",
-        "run_id": "test-run",
-        "state": None,
-        "messages": [],
-        "tools": [],
-        "context": [],
-        "forwardedProps": None,
-    }
-    if endpoint_kind == "agui_messages":
-        payload["messages"] = [{"id": "message-1", "role": "user", "content": "hello"}]
-    else:
-        payload["chat_history"] = [{"role": "user", "content": "hello"}]
-    return client.post("/test_agency/get_response_stream", json=payload)
+    return client.post("/test_agency/get_response_stream", json={"message": "hello"})
 
 
 def test_oauth_enabled_fastapi_requires_user_id_dependency() -> None:
@@ -390,14 +374,13 @@ async def test_wait_for_code_surfaces_error_that_wins_timeout_race(monkeypatch: 
         await registry.wait_for_code(state="error-wins", timeout=0)
 
 
-@pytest.mark.parametrize("endpoint_kind", ["response", "stream", "agui_messages", "agui_history"])
+@pytest.mark.parametrize("endpoint_kind", ["response", "stream"])
 def test_request_time_oauth_factory_requires_startup_oauth_config(endpoint_kind: str) -> None:
     agency_factory, calls = _stateful_factory(_oauth_agency)
     app = run_fastapi(
         agencies={"test_agency": agency_factory},
         return_app=True,
         app_token_env="",
-        enable_agui=endpoint_kind.startswith("agui"),
     )
     assert app is not None
     client = TestClient(app, raise_server_exceptions=False)
@@ -442,37 +425,3 @@ def test_request_time_non_oauth_factory_remains_supported() -> None:
     assert response.status_code == 200
     assert response.json()["response"] == "Test response"
     assert calls == ["preview", "request"]
-
-
-def test_agui_attachment_only_file_ids_reaches_agent(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured_params: dict[str, Any] = {}
-
-    async def fake_get_response_stream(self, message, **kwargs):
-        captured_params["message"] = message
-        captured_params["file_ids"] = kwargs["file_ids"]
-        yield {"type": "text", "data": "Test"}
-
-    monkeypatch.setattr(Agent, "get_response_stream", fake_get_response_stream)
-    app = run_fastapi(
-        agencies={"test_agency": _plain_agency},
-        return_app=True,
-        app_token_env="",
-        enable_agui=True,
-    )
-    assert app is not None
-    payload = {
-        "thread_id": "test_thread",
-        "run_id": "test_run",
-        "state": None,
-        "messages": [],
-        "file_ids": ["file-123"],
-        "tools": [],
-        "context": [],
-        "forwardedProps": None,
-    }
-
-    with TestClient(app).stream("POST", "/test_agency/get_response_stream", json=payload) as response:
-        events = list(response.iter_lines())
-
-    assert any("RUN_FINISHED" in event for event in events if event)
-    assert captured_params == {"message": "", "file_ids": ["file-123"]}

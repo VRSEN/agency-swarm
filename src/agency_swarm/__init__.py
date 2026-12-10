@@ -68,7 +68,6 @@ from .agent.execution_streaming import StreamingRunResponse  # noqa: E402
 from .agent.openai_client import loop_scoped_http_client  # noqa: E402
 from .agent.runner import Runner, run_state_from_json, run_state_to_json  # noqa: E402
 from .context import MasterContext  # noqa: E402
-from .hooks import PersistenceHooks  # noqa: E402
 from .integrations.fastapi import run_fastapi  # noqa: E402
 from .integrations.mcp_server import run_mcp  # noqa: E402
 from .integrations.realtime import run_realtime  # noqa: E402
@@ -126,7 +125,6 @@ __all__ = [
     "BaseTool",
     "MasterContext",
     "ThreadManager",
-    "PersistenceHooks",
     "SendMessage",
     "run_fastapi",
     "run_realtime",
@@ -242,11 +240,8 @@ def __getattr__(name: str):
         except ImportError as exc:
             raise ImportError(
                 "`litellm` is required to use the LitellmModel. "
-                "Install it with uv: `uv add 'agency-swarm[litellm]'` after adding "
-                '`override-dependencies = ["openai>=3,<4"]` under `[tool.uv]` in '
-                "pyproject.toml (litellm still pins `openai<3`). On pip, run "
-                "`pip install agency-swarm` then `pip install litellm --no-deps` — "
-                "a fragile workaround that skips litellm's own dependencies. "
+                "Install it with `pip install 'agency-swarm[litellm]'` or "
+                "`uv add 'agency-swarm[litellm]'`. "
                 "See https://agency-swarm.ai/additional-features/third-party-models"
             ) from exc
         from .streaming.litellm_reasoning import patch_litellm_thinking_blocks

@@ -1,13 +1,11 @@
 # --- Agency visualization and demo methods ---
 import logging
-import warnings
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from agents import FunctionTool
 
 from agency_swarm.ui.demos.agentswarm_cli import start_tui
-from agency_swarm.ui.demos.copilot import CopilotDemoLauncher
 from agency_swarm.ui.generators.html_generator import HTMLVisualizationGenerator
 from agency_swarm.utils.model_utils import get_agent_capabilities
 from agency_swarm.utils.openrouter import get_openrouter_model_name
@@ -135,16 +133,6 @@ def get_metadata(agency: "Agency", include_tools: bool = True) -> dict[str, Any]
     return agency_data
 
 
-def get_agency_structure(agency: "Agency", include_tools: bool = True) -> dict[str, Any]:
-    """Deprecated: use get_agency_graph instead."""
-    warnings.warn(
-        "get_agency_structure is deprecated; use get_agency_graph instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return get_agency_graph(agency, include_tools)
-
-
 def visualize(
     agency: "Agency",
     output_file: str = "agency_visualization.html",
@@ -180,26 +168,6 @@ def tui(agency: "Agency", show_reasoning: bool | None = None, reload: bool = Tru
         reload: If True, watch for file changes and automatically restart on changes.
     """
     start_tui(agency, show_reasoning=show_reasoning, reload=reload)
-
-
-def terminal_demo(agency: "Agency", show_reasoning: bool | None = None, reload: bool = True) -> None:
-    """
-    Backward-compatible alias for `tui()`.
-    """
-    tui(agency, show_reasoning=show_reasoning, reload=reload)
-
-
-def copilot_demo(
-    agency: "Agency",
-    host: str = "127.0.0.1",
-    port: int = 8000,
-    frontend_port: int = 3000,
-    cors_origins: list[str] | None = None,
-) -> None:
-    """
-    Run a copilot demo of the agency.
-    """
-    CopilotDemoLauncher.start(agency, host=host, port=port, frontend_port=frontend_port, cors_origins=cors_origins)
 
 
 def _describe_model(model: Any) -> str:

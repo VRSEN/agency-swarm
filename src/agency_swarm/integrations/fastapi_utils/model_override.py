@@ -5,7 +5,7 @@ import logging
 import os
 from typing import Any, cast
 
-from agents import ModelSettings, OpenAIChatCompletionsModel, OpenAIResponsesModel
+from agents import Model, ModelSettings, OpenAIChatCompletionsModel, OpenAIResponsesModel
 
 # LiteLLM is optional - only available if the `litellm` extra is installed
 try:
@@ -18,7 +18,10 @@ except ImportError:
 from openai import AsyncOpenAI
 
 from agency_swarm import Agent
-from agency_swarm.agent.initialization import apply_framework_defaults
+from agency_swarm.agent.initialization import (
+    _get_framework_default_model_settings,
+    apply_framework_defaults,
+)
 from agency_swarm.integrations.fastapi_utils import endpoint_handlers
 from agency_swarm.integrations.fastapi_utils.litellm_client_config import (
     _is_litellm_model,
@@ -29,6 +32,7 @@ from agency_swarm.integrations.fastapi_utils.litellm_client_config import (
 from agency_swarm.integrations.fastapi_utils.override_policy import _get_openai_client_from_agent
 from agency_swarm.integrations.fastapi_utils.override_session import _has_request_openai_overrides
 from agency_swarm.integrations.fastapi_utils.request_models import ClientConfig
+from agency_swarm.utils.model_utils import get_default_settings_model_name
 from agency_swarm.utils.openrouter import (
     OPENROUTER_API_KEY_ENV,
     OPENROUTER_BASE_URL,
@@ -283,7 +287,10 @@ def _client_base_url(client: AsyncOpenAI) -> str:
 _MODEL_FAMILY_DEFAULT_FIELDS: tuple[str, ...] = ("reasoning", "verbosity")
 
 
-def _refresh_framework_defaults_after_model_swap(agent: Agent) -> None:
+def _refresh_framework_defaults_after_model_swap(
+    agent: Agent,
+    previous_model: str | Model | None = None,
+) -> None:
     """Re-layer model-family defaults for the new ``agent.model`` without wiping caller fields.
 
     ``apply_framework_defaults`` treats any non-None field on the input
@@ -291,14 +298,21 @@ def _refresh_framework_defaults_after_model_swap(agent: Agent) -> None:
     model-family default (e.g. GPT-5's ``reasoning.effort`` / ``verbosity``
     bleeding into a GPT-4o swap) we clear ONLY the family-scoped fields on a
     copy of the previous settings and let ``apply_framework_defaults`` recompute
-    them for the new model. Every other caller-tuned field (``temperature``,
-    ``max_tokens``, ``top_p``, ``parallel_tool_calls``, ``extra_headers``, ...)
-    survives untouched.
+    them for the new model. ``context_management`` is cleared only when it still
+    equals ``previous_model``'s framework default so explicit caller opt-outs
+    (``[]``) or custom thresholds survive. Every other caller-tuned field
+    (``temperature``, ``max_tokens``, ``top_p``, ``parallel_tool_calls``,
+    ``extra_headers``, ...) survives untouched.
     """
     previous: ModelSettings | None = getattr(agent, "model_settings", None)
     cleared = copy.deepcopy(previous) if previous is not None else ModelSettings()
     for field_name in _MODEL_FAMILY_DEFAULT_FIELDS:
         setattr(cleared, field_name, None)
+    if previous_model is not None and cleared.context_management is not None:
+        previous_model_name = get_default_settings_model_name(previous_model)
+        previous_default = _get_framework_default_model_settings(previous_model_name).context_management
+        if cleared.context_management == previous_default:
+            cleared.context_management = None
 
     kwargs: dict[str, Any] = {"model": agent.model, "model_settings": cleared}
     apply_framework_defaults(kwargs)
@@ -310,8 +324,8 @@ def _apply_request_litellm_model(agent: Agent, model_name: str) -> None:
     if not _LITELLM_AVAILABLE or LitellmModel is None:
         logger.warning(
             "Cannot apply client_config.model to agent '%s': model %r requires litellm "
-            "(install the `litellm` extra: `uv add 'agency-swarm[litellm]'` or "
-            "`pip install litellm --no-deps` after `pip install agency-swarm`)",
+            "(install the `litellm` extra: `pip install 'agency-swarm[litellm]'` or "
+            "`uv add 'agency-swarm[litellm]'`)",
             agent.name,
             model_name,
         )

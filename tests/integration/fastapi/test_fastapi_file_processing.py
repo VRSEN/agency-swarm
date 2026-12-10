@@ -137,7 +137,6 @@ class TestFastAPIFileProcessing:
             port=port,
             app_token_env="",
             return_app=True,
-            enable_agui=False,
             allowed_local_file_dirs=[tempfile.gettempdir()],
         )
 
@@ -156,7 +155,6 @@ class TestFastAPIFileProcessing:
             port=port,
             app_token_env="",
             return_app=True,
-            enable_agui=False,
             allowed_local_file_dirs=None,
         )
 
@@ -312,7 +310,6 @@ class TestFastAPIFileProcessing:
             port=port,
             app_token_env="",
             return_app=True,
-            enable_agui=False,
             allowed_local_file_dirs=[str(missing_dir)],
         )
 

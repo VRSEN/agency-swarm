@@ -206,7 +206,7 @@ def validate_tools(tools: list) -> None:
 
     for tool in tools:
         # BaseTool classes are valid inputs for Agent(tools=[...]); they are adapted
-        # to FunctionTool instances by initialization.handle_deprecated_parameters().
+        # to FunctionTool instances by initialization.normalize_agent_tool_definitions().
         if inspect.isclass(tool) and issubclass(tool, BaseTool):
             continue
 
@@ -224,7 +224,7 @@ def validate_tools(tools: list) -> None:
             )
 
         # At this point, BaseTool classes should already have been adapted upstream
-        # (see agency_swarm.agent.initialization.handle_deprecated_parameters()).
+        # (see agency_swarm.agent.initialization.normalize_agent_tool_definitions()).
         if not isinstance(tool, tool_types):
             tool_name = tool.__name__ if inspect.isclass(tool) else type(tool).__name__
             raise TypeError(

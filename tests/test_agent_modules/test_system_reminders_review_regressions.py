@@ -268,37 +268,36 @@ def test_callable_reminders_bypass_conversation_starter_cache(
 ) -> None:
     monkeypatch.setenv("AGENCY_SWARM_CHATS_DIR", str(tmp_path))
 
-    def customer_reminder(ctx: RunContextWrapper[MasterContext], _agent: Agent) -> str:
-        return f"Customer:{ctx.context.user_context['customer']}"
+    current_customer = {"name": "Alice"}
+
+    def customer_reminder(_ctx: RunContextWrapper[MasterContext], _agent: Agent) -> str:
+        return f"Customer:{current_customer['name']}"
 
     alice_model = _ReminderEchoModel()
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        alice = Agency(
-            Agent(
-                name="SharedAgent",
-                instructions="x",
-                model=alice_model,
-                system_reminders=customer_reminder,
-                conversation_starters=["Hello"],
-                cache_conversation_starters=True,
-            ),
-            user_context={"customer": "Alice"},
-        )
+    alice = Agency(
+        Agent(
+            name="SharedAgent",
+            instructions="x",
+            model=alice_model,
+            system_reminders=customer_reminder,
+            conversation_starters=["Hello"],
+            cache_conversation_starters=True,
+        ),
+    )
     alice_result = asyncio.run(alice.get_response("Hello"))
 
+    current_customer["name"] = "Bob"
     bob_model = _ReminderEchoModel()
-    with pytest.warns(DeprecationWarning, match="Agency\\(user_context=...\\)"):
-        bob = Agency(
-            Agent(
-                name="SharedAgent",
-                instructions="x",
-                model=bob_model,
-                system_reminders=customer_reminder,
-                conversation_starters=["Hello"],
-                cache_conversation_starters=True,
-            ),
-            user_context={"customer": "Bob"},
-        )
+    bob = Agency(
+        Agent(
+            name="SharedAgent",
+            instructions="x",
+            model=bob_model,
+            system_reminders=customer_reminder,
+            conversation_starters=["Hello"],
+            cache_conversation_starters=True,
+        ),
+    )
     bob_result = asyncio.run(bob.get_response("Hello"))
 
     assert alice_model.calls == 1

@@ -2,7 +2,6 @@
 import logging
 import random
 from collections.abc import Callable
-from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -67,7 +66,6 @@ def run_fastapi(
     port: int = 8000,
     app_token_env: str = "APP_TOKEN",
     cors_origins: list[str] | None = None,
-    enable_agui: bool = False,
     enable_realtime: bool = False,
     realtime_options: dict[str, Any] | None = None,
     oauth_user_id_dependency: "OAuthUserIdDependency | None" = None,
@@ -97,7 +95,6 @@ def run_fastapi(
         port=port,
         app_token_env=app_token_env,
         cors_origins=cors_origins,
-        enable_agui=enable_agui,
         enable_realtime=enable_realtime,
         realtime_options=realtime_options,
         oauth_user_id_dependency=oauth_user_id_dependency,
@@ -133,7 +130,7 @@ def build_fastapi_agencies(agency: "Agency") -> dict[str, Callable[..., "Agency"
             elif pair_key not in agency._default_communication_tool_pairs:
                 flows.append((sender, receiver))
 
-        rebuilt = agency_cls(
+        return agency_cls(
             *agency.entry_points,
             communication_flows=flows,
             name=agency.name,
@@ -149,13 +146,6 @@ def build_fastapi_agencies(agency: "Agency") -> dict[str, Callable[..., "Agency"
             voice_random_seed=getattr(agency, "_voice_random_seed", None),
             oauth_token_path=agency.oauth_token_path,
         )
-        # Carry the context store forward without the deprecated public argument:
-        # the store also accumulates run-synced keys, so routing it through
-        # ``user_context=`` would warn agencies that never used the deprecated API.
-        initial_user_context = deepcopy(getattr(agency, "_initial_user_context", {}))
-        if initial_user_context:
-            rebuilt._initial_user_context = initial_user_context
-        return rebuilt
 
     return {agency.name or "agency": agency_factory}
 

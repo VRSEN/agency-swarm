@@ -5,7 +5,6 @@ import copy
 import logging
 import os
 import threading
-import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -14,7 +13,7 @@ from agents import RunConfig, RunHooks, RunResult, Tool, TResponseInputItem
 from agency_swarm.agent.constants import AGENT_OPENAI_REALTIME_VOICES
 from agency_swarm.agent.core import AgencyContext, Agent
 from agency_swarm.agent.execution_streaming import StreamingRunResponse
-from agency_swarm.hooks import CompositeRunHooks, PersistenceHooks
+from agency_swarm.hooks import CompositeRunHooks
 from agency_swarm.streaming.utils import EventStreamMerger
 from agency_swarm.tools import BaseTool
 from agency_swarm.tools.mcp_manager import (
@@ -25,10 +24,7 @@ from agency_swarm.tools.mcp_manager import (
 from agency_swarm.utils.files import get_external_caller_directory
 from agency_swarm.utils.thread import ThreadLoadCallback, ThreadManager, ThreadSaveCallback
 
-from .flow_compat import (
-    CommunicationFlowEntry,
-    normalize_parse_agent_flows_result as _normalize_parse_agent_flows_result,
-)
+from .flow_compat import CommunicationFlowEntry
 from .helpers import assign_random_agent_voices, read_instructions, run_fastapi as run_fastapi_helper
 from .setup import (
     apply_shared_resources,
@@ -37,7 +33,6 @@ from .setup import (
     parse_agent_flows,
     register_all_agents_and_set_entry_points,
 )
-from .user_context import deprecated_user_context, warn_agency_user_context_init_deprecated
 
 if TYPE_CHECKING:
     from agency_swarm.agent.context_types import AgentRuntimeState
@@ -80,29 +75,23 @@ class Agency:
         agents (dict[str, Agent]): A dictionary mapping agent names to their instances.
         entry_points (list[Agent]): A list of agents identified as entry points for external interaction
         thread_manager (ThreadManager): The manager responsible for handling conversation threads.
-        persistence_hooks (PersistenceHooks | None): Optional hooks for loading/saving thread state.
         shared_instructions (str | None): Optional instructions prepended to every agent's system prompt.
-        user_context (dict[str, Any]): Deprecated initial context seed. Use per-run `context_override` instead.
         send_message_tool_class (type | None): Optional fallback SendMessage tool class when no
             flow-specific tool is provided.
     """
 
     agents: dict[str, Agent]
     entry_points: list[Agent]
-    thread_manager: ThreadManager  # Legacy for backward compatibility
-    persistence_hooks: PersistenceHooks | None
+    thread_manager: ThreadManager
     shared_instructions: str | None
     shared_tools: list[Tool | type[BaseTool]] | None  # Tools shared across all agents
     shared_tools_folder: str | None  # Folder path containing tools for all agents
     shared_files_folder: str | None  # Folder path containing files for all agents
     shared_mcp_servers: list[Any] | None  # MCP servers shared across all agents
     oauth_token_path: str | None  # Base directory for OAuth token storage
-    _initial_user_context: dict[str, Any]  # Deprecated initial context seed for MasterContext
     send_message_tool_class: type | None  # Fallback SendMessage tool class when flows have no override
 
     _agent_runtime_state: dict[str, "AgentRuntimeState"]
-
-    user_context = deprecated_user_context  # Deprecated; pass per-run context with `context_override`
 
     # Communication tool class mappings for agent-to-agent specific tools
     _communication_tool_classes: dict[tuple[str, str], list[type]]  # (sender_name, receiver_name) -> tool_classes
@@ -121,7 +110,6 @@ class Agency:
         send_message_tool_class: type | None = None,
         load_threads_callback: ThreadLoadCallback | None = None,
         save_threads_callback: ThreadSaveCallback | None = None,
-        user_context: dict[str, Any] | None = None,
         randomize_agent_voices: bool = False,
         voice_random_seed: int | None = None,
         oauth_token_path: str | None = None,
@@ -131,7 +119,7 @@ class Agency:
 
         Sets up agents based on the provided structure (positional entry points
         and keyword communication_flows), initializes the
-        `ThreadManager`, configures persistence hooks if callbacks are provided, applies
+        `ThreadManager` with optional thread callbacks, applies
         shared instructions, and establishes communication pathways between agents.
 
         Args:
@@ -157,8 +145,6 @@ class Agency:
                 a tool via `communication_flows`. Prefer per-flow configuration.
             load_threads_callback (ThreadLoadCallback | None, optional): Callable to load conversation threads.
             save_threads_callback (ThreadSaveCallback | None, optional): Callable to save conversation threads.
-            user_context (dict[str, Any] | None, optional): Deprecated. Pass per-run context with
-                `get_response(..., context_override=...)` instead.
             randomize_agent_voices (bool, optional): Assign deterministic random realtime voices from the selected
                 provider's supported pool to agents that do not explicitly set `voice`. A realtime session keeps
                 one voice from start to finish, so only the entry agent's voice is heard on a call.
@@ -185,7 +171,7 @@ class Agency:
                 _derived_communication_flows,
                 _communication_tool_classes,
                 _default_communication_tool_pairs,
-            ) = _normalize_parse_agent_flows_result(parse_agent_flows(self, communication_flows or []))
+            ) = parse_agent_flows(self, communication_flows or [])
         else:
             raise ValueError(
                 "Agency structure not defined. Provide entry point agents as positional arguments and/or "
@@ -203,9 +189,6 @@ class Agency:
                 self.shared_instructions = shared_instructions
         else:
             self.shared_instructions = ""
-        if user_context is not None:
-            warn_agency_user_context_init_deprecated()
-        self._initial_user_context = user_context or {}
         self.send_message_tool_class = send_message_tool_class
         self.shared_tools = shared_tools
         self.shared_tools_folder = shared_tools_folder
@@ -219,13 +202,7 @@ class Agency:
             load_threads_callback=load_threads_callback, save_threads_callback=save_threads_callback
         )
         self.event_stream_merger = EventStreamMerger()
-        self.persistence_hooks = None
-        if load_threads_callback and save_threads_callback:
-            self.persistence_hooks = PersistenceHooks(load_threads_callback, save_threads_callback)
-            logger.info("Persistence hooks enabled.")
         self._default_run_hooks: list[RunHooks] = []
-        if self.persistence_hooks:
-            self._default_run_hooks.append(self.persistence_hooks)
         self._oauth_storage_hook: RunHooks | None = None
 
         self.agents = {}
@@ -377,7 +354,7 @@ class Agency:
 
         This method resolves the target agent, validates if it's a designated entry point
         (logs warning if not), determines the appropriate hooks (user override or agency default
-        persistence hooks), and delegates the actual execution to the target agent's `get_response` method.
+        run hooks), and delegates the actual execution to the target agent's `get_response` method.
         This method is latency-sensitive; conversation starter warmup is triggered during agency initialization.
 
         Args:
@@ -389,7 +366,7 @@ class Agency:
             agency_context_override (AgencyContext | None, optional): Run-scoped agency context to use instead of
                 the default context derived from the agency instance.
             hooks_override (RunHooks | None, optional): Specific hooks to use for this run, overriding
-                                                       agency-level persistence hooks.
+                                                       agency-level default run hooks.
             run_config (RunConfig | None, optional): Configuration for the agent run.
             file_ids (list[str] | None, optional): Additional file IDs for the agent run.
             additional_instructions (str | None, optional): Additional instructions to be appended to the recipient
@@ -502,7 +479,6 @@ class Agency:
         port: int = 8000,
         app_token_env: str = "APP_TOKEN",
         cors_origins: list[str] | None = None,
-        enable_agui: bool = False,
         enable_realtime: bool = False,
         realtime_options: dict[str, Any] | None = None,
         oauth_user_id_dependency: "OAuthUserIdDependency | None" = None,
@@ -530,7 +506,6 @@ class Agency:
             port,
             app_token_env,
             cors_origins,
-            enable_agui,
             enable_realtime,
             realtime_options,
             oauth_user_id_dependency,
@@ -548,15 +523,6 @@ class Agency:
         from .visualization import get_metadata
 
         return get_metadata(self, include_tools)
-
-    def get_agency_structure(self, include_tools: bool = True) -> dict[str, Any]:
-        """Deprecated: use get_agency_graph instead."""
-        warnings.warn(
-            "get_agency_structure is deprecated; use get_agency_graph instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.get_agency_graph(include_tools)
 
     def visualize(
         self,
@@ -590,27 +556,6 @@ class Agency:
         from .visualization import tui
 
         return tui(self, show_reasoning=show_reasoning, reload=reload)
-
-    def terminal_demo(self, show_reasoning: bool | None = None, reload: bool = True) -> None:
-        """
-        Backward-compatible alias for `tui()`.
-        """
-
-        return self.tui(show_reasoning=show_reasoning, reload=reload)
-
-    def copilot_demo(
-        self,
-        host: str = "127.0.0.1",
-        port: int = 8000,
-        frontend_port: int = 3000,
-        cors_origins: list[str] | None = None,
-    ) -> None:
-        """
-        Run a copilot demo of the agency.
-        """
-        from .visualization import copilot_demo
-
-        return copilot_demo(self, host, port, frontend_port, cors_origins)
 
     def _schedule_starter_cache_warmup(self) -> None:
         if self._starter_cache_warmup_started:

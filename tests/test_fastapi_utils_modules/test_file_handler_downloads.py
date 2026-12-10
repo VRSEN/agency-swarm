@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agency_swarm.integrations.fastapi_utils import file_handler
+
 
 @pytest.mark.asyncio
 async def test_download_file_cleans_up_tmp_on_http_error(tmp_path: Path) -> None:
@@ -247,3 +249,43 @@ async def test_download_file_long_filename_does_not_crash(tmp_path: Path) -> Non
     assert Path(result).exists()
     assert Path(result).suffix == ".pdf"
     assert len(Path(result).name) <= 255
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("send_length", [True, False], ids=["content-length", "no-content-length"])
+async def test_download_file_refuses_oversized_file(send_length: bool, tmp_path: Path) -> None:
+    """A download past the size cap must fail and leave no file behind."""
+    payload = b"x" * 64
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0"
+
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            if send_length:
+                self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            return None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/big.pdf"
+        with pytest.raises(ValueError, match="size limit"):
+            await file_handler.download_file(url, "big.pdf", str(tmp_path), max_bytes=16)
+        assert list(tmp_path.iterdir()) == []
+
+        result = await file_handler.download_file(url, "big.pdf", str(tmp_path), max_bytes=len(payload))
+        assert Path(result).read_bytes() == payload
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_download_size_cap_default_matches_openai_upload_limit() -> None:
+    assert file_handler.MAX_REMOTE_FILE_BYTES == 512 * 1024 * 1024

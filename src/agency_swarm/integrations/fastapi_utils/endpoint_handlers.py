@@ -33,25 +33,6 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from weakref import ReferenceType, ref
 
-from ag_ui.core import (
-    AudioInputContent,
-    BaseEvent,
-    BinaryInputContent,
-    DocumentInputContent,
-    EventType,
-    ImageInputContent,
-    InputContentDataSource,
-    InputContentUrlSource,
-    Message,
-    MessagesSnapshotEvent,
-    RunErrorEvent,
-    RunFinishedEvent,
-    RunStartedEvent,
-    SystemMessage,
-    TextInputContent,
-    VideoInputContent,
-)
-from ag_ui.encoder import EventEncoder
 from agents import (
     Model,
     ModelSettings,
@@ -87,9 +68,6 @@ from agency_swarm import (
 )
 from agency_swarm.agent.execution_stream_response import StreamingRunResponse
 from agency_swarm.agent.initialization import apply_framework_defaults
-from agency_swarm.integrations.fastapi_utils.agui_endpoint import (
-    make_agui_chat_endpoint as make_agui_chat_endpoint,
-)
 from agency_swarm.integrations.fastapi_utils.client_overrides import (
     _AGENCY_SWARM_DEFAULT_MODEL as _AGENCY_SWARM_DEFAULT_MODEL,
     _apply_default_headers_to_agent_model_settings as _apply_default_headers_to_agent_model_settings,
@@ -133,18 +111,10 @@ from agency_swarm.integrations.fastapi_utils.litellm_client_config import (
 )
 from agency_swarm.integrations.fastapi_utils.logging_middleware import get_logs_endpoint_impl
 from agency_swarm.integrations.fastapi_utils.message_builders import (
-    _build_agui_message_input as _build_agui_message_input,
-    _build_agui_snapshot_messages as _build_agui_snapshot_messages,
     _build_chat_name_messages as _build_chat_name_messages,
-    _build_data_url as _build_data_url,
     _build_message_with_file_urls_context as _build_message_with_file_urls_context,
-    _convert_agui_binary_content_part as _convert_agui_binary_content_part,
-    _convert_agui_content_part as _convert_agui_content_part,
-    _convert_agui_file_content_part as _convert_agui_file_content_part,
-    _convert_agui_image_content_part as _convert_agui_image_content_part,
     _format_file_urls_context as _format_file_urls_context,
     _is_file_urls_context_message as _is_file_urls_context_message,
-    _normalize_agui_history_messages as _normalize_agui_history_messages,
     _normalize_new_messages_for_client as _normalize_new_messages_for_client,
 )
 from agency_swarm.integrations.fastapi_utils.model_override import (
@@ -271,7 +241,6 @@ from agency_swarm.tools.mcp_manager import (
     cleanup_oauth_runtime_mcp_servers,
     restore_hosted_mcp_oauth_tools,
 )
-from agency_swarm.ui.core.agui_adapter import AguiAdapter
 from agency_swarm.utils import hosted_tool_compat
 from agency_swarm.utils.dry_run import force_dry_run
 from agency_swarm.utils.openrouter import (

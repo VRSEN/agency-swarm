@@ -13,56 +13,49 @@ from agency_swarm.mcp.oauth_user import build_oauth_user_segment
 class TestOAuthStorageHooks:
     """Test OAuthStorageHooks sets and clears user_id contextvar."""
 
-    def test_on_run_start_sets_user_id_from_context(self) -> None:
-        """OAuthStorageHooks.on_run_start sets user_id contextvar from MasterContext."""
+    async def test_on_agent_start_sets_user_id_from_context(self) -> None:
+        """OAuthStorageHooks.on_agent_start sets user_id contextvar from MasterContext."""
         hooks = OAuthStorageHooks()
-        mock_context = Mock()
-        mock_context.user_context = {"user_id": "test_user_123"}
+        assert not hasattr(hooks, "on_run_start")
+        assert not hasattr(hooks, "on_run_end")
 
-        hooks.on_run_start(context=mock_context)
+        hook_context = Mock()
+        hook_context.context = Mock()
+        hook_context.context.user_context = {"user_id": "test_user_123"}
+
+        await hooks.on_agent_start(hook_context, Mock())
 
         assert _user_id_context.get() == "test_user_123"
         _user_id_context.set(None)
 
-    def test_on_run_start_handles_missing_user_context(self) -> None:
-        """OAuthStorageHooks.on_run_start handles context without user_context attribute."""
+    async def test_on_agent_start_handles_missing_user_context(self) -> None:
+        """OAuthStorageHooks.on_agent_start handles context without user_context attribute."""
         hooks = OAuthStorageHooks()
-        mock_context = Mock(spec=[])
+        hook_context = Mock()
+        hook_context.context = Mock(spec=[])
 
-        hooks.on_run_start(context=mock_context)
+        await hooks.on_agent_start(hook_context, Mock())
 
         assert _user_id_context.get() is None
 
-    def test_on_run_start_handles_empty_user_context(self) -> None:
-        """OAuthStorageHooks.on_run_start handles empty user_context dict."""
-        hooks = OAuthStorageHooks()
-        mock_context = Mock()
-        mock_context.user_context = {}
-
-        hooks.on_run_start(context=mock_context)
-
-        assert _user_id_context.get() is None
-
-    def test_on_run_end_clears_user_id(self) -> None:
-        """OAuthStorageHooks.on_run_end clears user_id contextvar."""
-        hooks = OAuthStorageHooks()
-        _user_id_context.set("test_user")
-
-        hooks.on_run_end(context=Mock(), result=Mock())
-
-        assert _user_id_context.get() is None
-
-    async def test_on_agent_start_and_end_bridge_current_sdk_hooks(self) -> None:
-        """OAuthStorageHooks should still set and clear user_id via the current SDK lifecycle."""
+    async def test_on_agent_start_handles_empty_user_context(self) -> None:
+        """OAuthStorageHooks.on_agent_start handles empty user_context dict."""
         hooks = OAuthStorageHooks()
         hook_context = Mock()
         hook_context.context = Mock()
-        hook_context.context.user_context = {"user_id": "sdk-user"}
+        hook_context.context.user_context = {}
 
         await hooks.on_agent_start(hook_context, Mock())
-        assert _user_id_context.get() == "sdk-user"
 
-        await hooks.on_agent_end(hook_context, Mock(), Mock())
+        assert _user_id_context.get() is None
+
+    async def test_on_agent_end_clears_user_id(self) -> None:
+        """OAuthStorageHooks.on_agent_end clears user_id contextvar."""
+        hooks = OAuthStorageHooks()
+        _user_id_context.set("test_user")
+
+        await hooks.on_agent_end(Mock(), Mock(), Mock())
+
         assert _user_id_context.get() is None
 
 

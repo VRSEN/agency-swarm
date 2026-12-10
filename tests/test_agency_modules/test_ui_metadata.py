@@ -3,11 +3,7 @@ Tests for UI metadata payloads and demo launcher configuration.
 """
 
 import inspect
-import os
-from pathlib import Path
-from unittest.mock import patch
 
-import pytest
 from openai import AsyncOpenAI
 
 from agency_swarm import Agency, Agent
@@ -110,60 +106,19 @@ class TestMetadataDetails:
         labels = [n["data"]["label"] for n in tool_nodes]
         assert "tavily-server" in labels and "youtube-server" in labels
 
-    def test_get_agency_structure_deprecated_alias(self):
-        agency = Agency(Agent(name="CEO", instructions="test"))
-
-        with pytest.warns(DeprecationWarning, match="get_agency_structure"):
-            structure = agency.get_agency_structure()
-
-        assert structure == agency.get_agency_graph()
-
-
-def test_copilot_demo_launcher_sets_client_facing_backend_url():
-    """Copilot demo must not use 0.0.0.0 or trailing slash for the frontend URL."""
-    from agency_swarm.ui.demos.copilot import CopilotDemoLauncher
-
-    agency = Agency(Agent(name="CEO", instructions="test"), name="CopilotDemoAgency")
-    expected = "http://localhost:8000/CopilotDemoAgency/get_response_stream"
-    original_path_exists = Path.exists
-
-    def fake_exists(self: Path) -> bool:
-        if self.name == "node_modules":
-            return True
-        return original_path_exists(self)
-
-    class _DummyProc:
-        def terminate(self) -> None:
-            return None
-
-    with (
-        patch("shutil.which", return_value="/usr/bin/npm"),
-        patch.object(Path, "exists", fake_exists),
-        patch("subprocess.Popen", return_value=_DummyProc()) as popen,
-        patch("agency_swarm.ui.demos.copilot.run_fastapi", return_value=None),
-    ):
-        os.environ.pop("NEXT_PUBLIC_AG_UI_BACKEND_URL", None)
-        CopilotDemoLauncher.start(agency, host="0.0.0.0", port=8000)
-
-        assert os.environ["NEXT_PUBLIC_AG_UI_BACKEND_URL"] == expected
-        _args, kwargs = popen.call_args
-        assert "stdout" not in kwargs and "stderr" not in kwargs
-
 
 def test_server_and_local_demo_default_hosts():
     """Servers bind all interfaces so Docker and sandboxes reach them; local browser demos bind loopback."""
     from agency_swarm.agency.helpers import run_fastapi as run_fastapi_helper
-    from agency_swarm.agency.visualization import copilot_demo as copilot_demo_helper
     from agency_swarm.integrations.fastapi import run_fastapi
     from agency_swarm.integrations.mcp_server import run_mcp
     from agency_swarm.integrations.realtime import run_realtime
-    from agency_swarm.ui.demos.copilot import CopilotDemoLauncher
     from agency_swarm.ui.demos.realtime import RealtimeDemoLauncher
 
     agency = Agency(Agent(name="CEO", instructions="test"))
 
     servers = [run_fastapi, run_fastapi_helper, run_mcp, run_realtime, agency.run_fastapi]
-    local_demos = [CopilotDemoLauncher.start, RealtimeDemoLauncher.start, agency.copilot_demo, copilot_demo_helper]
+    local_demos = [RealtimeDemoLauncher.start]
     for fn in servers:
         assert inspect.signature(fn).parameters["host"].default == "0.0.0.0", f"{fn} must default host to 0.0.0.0"
     for fn in local_demos:

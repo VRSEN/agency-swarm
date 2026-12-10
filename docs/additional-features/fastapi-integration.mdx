@@ -42,8 +42,7 @@ agency.run_fastapi()
 | `app_token_env` | string | `"APP_TOKEN"` | Env var name for the bearer token; if missing, auth is disabled. |
 | `return_app` | boolean | `false` | Return the FastAPI app instead of running the server. |
 | `cors_origins` | list | `["*"]` | Allowed CORS origins. When set to `["*"]`, `allow_credentials` is automatically set to `False` for security. |
-| `enable_agui` | boolean | `false` | Enable AG-UI streaming (hides the cancel endpoint). |
-| `enable_logging` | boolean | `false` | Track requests and expose `/get_logs` at the server root. |
+| `enable_logging` | boolean | `false` | Track requests and expose `/get_logs` at the server root. A request is logged to file only when its `x-agency-log-id` header is 1 to 64 letters, digits, `_` or `-`; `/get_logs` returns 400 for any other log ID. |
 | `logs_dir` | string | `"activity-logs"` | Folder for request logs when logging is enabled. |
 | `allowed_local_file_dirs` | list | `None` | Allowlist for local `file_urls`; paths outside the list are rejected. |
 | `enable_realtime` | boolean | `false` | Mount `/<agency_name>/realtime` websocket route(s) in addition to REST endpoints. |
@@ -58,7 +57,7 @@ agency.run_fastapi()
 - Agencies are served at:
   - `/your_agency_name/get_response` (POST)
   - `/your_agency_name/get_response_stream` (POST, streaming responses)
-  - `/your_agency_name/cancel_response_stream` (POST; not registered when `enable_agui=True`)
+  - `/your_agency_name/cancel_response_stream` (POST)
   - `/your_agency_name/get_metadata` (GET)
   - `/your_agency_name/realtime` (WebSocket; when `enable_realtime=True`)
   - `/get_logs` (GET; when `enable_logging=True`)
@@ -412,7 +411,7 @@ If any agent uses `MCPServerOAuth`, `run_fastapi` automatically:
   - SSE keepalive comments every 15 seconds while OAuth is pending: `: keepalive <timestamp>`
 - Uses the authenticated ID from `oauth_user_id_dependency` to store tokens per user
 - Keeps OAuth callback state in an in-process registry. For multi-worker deployments, an external `oauth_registry` shares callback state only; token files must also use a shared persistent `oauth_token_path`. Otherwise, use sticky routing or a single worker.
-- Requires streaming: `POST /{agency}/get_response` returns `400` when OAuth-enabled MCP servers are present. Use `POST /{agency}/get_response_stream` (or `enable_agui=True`) and buffer the stream if you need a single final response.
+- Requires streaming: `POST /{agency}/get_response` returns `400` when OAuth-enabled MCP servers are present. Use `POST /{agency}/get_response_stream` and buffer the stream if you need a single final response.
 - Applies a 10-minute OAuth wait timeout per request. On timeout, the stream emits `oauth_status` = `timeout` and closes cleanly.
 
 `oauth_user_id_dependency` is required for OAuth-enabled agencies. Do not trust a user ID read directly from a request header or body. FastAPI wiring remains request-scoped and carries the OAuth prompts automatically.
@@ -515,6 +514,8 @@ The response includes `file_ids_map` with the uploaded file IDs:
 ```
 
 When `file_urls` is used, Agency Swarm also prepends a `system` message for that turn that records the original source string for each attached file. That system message is included in `new_messages`, so if your client persists `new_messages` as chat history, later turns will keep the original attachment source URL or local path in model context.
+
+A remote `file_urls` download stops with an error once it passes 512 MB, the OpenAI Files API upload limit.
 
 **Supported filetypes:** `.pdf`, `.jpeg`, `.jpg`, `.gif`, `.png`, `.c`, `.cs`, `.cpp`, `.csv`, `.html`, `.java`, `.json`, `.php`, `.py`, `.rb`, `.css`, `.js`, `.sh`, `.ts`, `.pkl`, `.tar`, `.xlsx`, `.xml`, `.zip`, `.doc`, `.docx`, `.md`, `.pptx`, `.tex`, `.txt`
 
