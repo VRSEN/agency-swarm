@@ -102,9 +102,9 @@ def _persist_hosted_tool_outputs(
     hosted_tool_outputs = extract_hosted_tool_results_if_needed(agent, run_items, sender_name)
     if not hosted_tool_outputs:
         return
-    filtered_items = MessageFilter.filter_messages(hosted_tool_outputs)  # type: ignore[arg-type]
+    filtered_items = MessageFilter.filter_messages(hosted_tool_outputs)
     normalized_items = StreamIdNormalizer().normalize_message_dicts(filtered_items)
-    agency_context.thread_manager.add_messages(normalized_items)  # type: ignore[arg-type]
+    agency_context.thread_manager.add_messages(normalized_items)
 
 
 def perform_streamed_run(
@@ -437,7 +437,7 @@ def run_stream_with_guardrails(
                         pruned_messages = prune_guardrail_messages(
                             agency_context.thread_manager.get_all_messages(),
                             run_trace_id=run_trace_id,
-                            agent_run_id=current_agent_run_id,
+                            agent_run_id=session.agent_run_id,
                             collapse_to_root=sender_name is None,
                         )
                         agency_context.thread_manager.replace_messages(pruned_messages)

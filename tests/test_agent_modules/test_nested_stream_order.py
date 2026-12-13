@@ -401,7 +401,6 @@ async def test_immediate_cancel_mid_turn_leaves_clean_history_for_next_turn() ->
                     ResponseReasoningItem(id="rs_cancel", summary=[], type="reasoning", encrypted_content="enc"),
                     _function_call("blocking_tool", "{}"),
                 ],
-                lambda tools, handoffs: [_message("Should not run on turn 1")],
                 lambda tools, handoffs: [_message("Recovered on turn 2")],
             ]
         ),
@@ -419,8 +418,10 @@ async def test_immediate_cancel_mid_turn_leaves_clean_history_for_next_turn() ->
     release_tool.set()
     await asyncio.wait_for(task, timeout=3.0)
 
-    async for _ in agency.get_response_stream("Continue cleanly"):
+    turn2 = agency.get_response_stream("Continue cleanly")
+    async for _ in turn2:
         pass
+    assert turn2.final_output == "Recovered on turn 2"
 
     assert len(replayed_inputs) >= 2
     next_turn_input = replayed_inputs[-1]

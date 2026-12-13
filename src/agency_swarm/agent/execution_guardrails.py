@@ -177,7 +177,7 @@ def prune_guardrail_messages(
     )
 
 
-def _is_in_trace(msg_trace_id: Any, run_trace_id: str) -> bool:
+def _is_in_trace(msg_trace_id: object, run_trace_id: str) -> bool:
     return msg_trace_id == run_trace_id or msg_trace_id in SENTINEL_TRACE_IDS
 
 
@@ -278,38 +278,26 @@ def _filter_guardrail_tail_messages(
     cleaned: list[TResponseInputItem] = list(all_messages[:start_idx])
     for msg in all_messages[start_idx:]:
         msg_dict = cast(dict[str, Any], msg)
-        msg_trace_id = msg_dict.get("run_trace_id")
-        msg_run_id = msg_dict.get("agent_run_id")
-        caller_agent = msg_dict.get("callerAgent")
-        agent_name = msg_dict.get("agent")
         origin = msg_dict.get("message_origin")
         role = msg_dict.get("role")
-
-        if not _is_in_trace(msg_trace_id, run_trace_id):
+        caller_agent = msg_dict.get("callerAgent")
+        if (
+            not _is_in_trace(msg_dict.get("run_trace_id"), run_trace_id)
+            or (isinstance(origin, str) and origin in GUARDRAIL_ORIGINS)
+            or (role == "user" and caller_agent is None)
+        ):
             cleaned.append(msg)
             continue
-
-        if isinstance(origin, str) and origin in GUARDRAIL_ORIGINS:
-            cleaned.append(msg)
-            continue
-
-        if role == "user" and caller_agent is None:
-            cleaned.append(msg)
-            continue
-
+        msg_run_id = msg_dict.get("agent_run_id")
         if isinstance(msg_run_id, str) and msg_run_id in drop_agent_run_ids:
             if role == "user":
                 cleaned.append(msg)
-                continue
             continue
-
         if isinstance(caller_agent, str) and caller_agent in drop_callers:
-            if isinstance(agent_name, str):
+            if isinstance(agent_name := msg_dict.get("agent"), str):
                 drop_callers.add(agent_name)
             if isinstance(msg_run_id, str):
                 drop_agent_run_ids.add(msg_run_id)
             continue
-
         cleaned.append(msg)
-
     return cleaned

@@ -1,4 +1,11 @@
-from agency_swarm.agent.execution_streaming import prune_guardrail_messages
+from types import SimpleNamespace
+
+from agents import Agent as SDKAgent
+from agents.stream_events import AgentUpdatedStreamEvent
+
+from agency_swarm.agent.execution_streaming import _update_names_from_event, prune_guardrail_messages
+from agency_swarm.context import MasterContext
+from agency_swarm.utils.thread import ThreadManager
 
 
 def _build_message(
@@ -451,15 +458,6 @@ def test_prune_guardrail_messages_scopes_by_agent_run_id_preserving_siblings() -
 
 def test_update_names_from_event_preserves_initial_run_id_and_updates_on_switch() -> None:
     """Initial AgentUpdatedStreamEvent keeps the run ID; agent switches or explicit IDs update it."""
-    from types import SimpleNamespace
-
-    from agents import Agent as SDKAgent
-    from agents.stream_events import AgentUpdatedStreamEvent
-
-    from agency_swarm.agent.execution_streaming import _update_names_from_event
-    from agency_swarm.context import MasterContext
-    from agency_swarm.utils.thread import ThreadManager
-
     agent_a = SDKAgent(name="AgentA", instructions="a")
     agent_b = SDKAgent(name="AgentB", instructions="b")
     master_context = MasterContext(thread_manager=ThreadManager(), agents={})
