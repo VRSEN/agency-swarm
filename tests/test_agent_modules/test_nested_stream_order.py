@@ -101,3 +101,34 @@ async def test_nested_stream_preserves_middle_agent_order() -> None:
     start = saved_ids.index(middle_reason.id)
     assert saved_ids[start : start + len(expected_ids)] == expected_ids
     assert all(saved_ids.count(item_id) == 1 for item_id in expected_ids)
+
+
+@pytest.mark.asyncio
+async def test_stream_persistence_never_saves_orphaned_tool_calls() -> None:
+    """SDK-native session persistence only writes completed turns, never mid-turn orphaned tool calls."""
+    snapshots_with_orphans = 0
+
+    def on_save(messages: list[TResponseInputItem]) -> None:
+        nonlocal snapshots_with_orphans
+        calls = {m.get("call_id") for m in messages if isinstance(m, dict) and m.get("type") == "function_call"}
+        outs = {m.get("call_id") for m in messages if isinstance(m, dict) and m.get("type") == "function_call_output"}
+        if calls - outs:
+            snapshots_with_orphans += 1
+
+    worker = Agent(
+        name="Worker",
+        tools=[lookup],
+        model=_YieldingModel(
+            [
+                lambda tools, handoffs: [_function_call("lookup", '{"word":"alpha"}')],
+                lambda tools, handoffs: [_message("Worker done")],
+            ]
+        ),
+    )
+    agency = Agency(worker, save_threads_callback=on_save)
+    async for _ in agency.get_response_stream("Look up alpha"):
+        pass
+
+    assert snapshots_with_orphans == 0
+    stored = agency.thread_manager.get_all_messages()
+    assert [m.get("type") for m in stored] == ["message", "function_call", "function_call_output", "message"]

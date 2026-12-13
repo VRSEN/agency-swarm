@@ -237,8 +237,9 @@ async def test_stream_endpoint_streamed_chunks_normalize_fake_item_ids(
         )
 
     class DummyStreamedResult:
-        def __init__(self, input_history: list[dict[str, Any]], agent: Agent) -> None:
+        def __init__(self, input_history: list[dict[str, Any]], agent: Agent, session: Any) -> None:
             self._input_history = list(input_history)
+            self._session = session
             self.final_output = "A"
             self.new_items = [
                 MessageOutputItem(
@@ -254,8 +255,13 @@ async def test_stream_endpoint_streamed_chunks_normalize_fake_item_ids(
                 )
             ]
 
-        def stream_events(self):
-            return dummy_raw_events()
+        async def stream_events(self):
+            async for ev in dummy_raw_events():
+                yield ev
+            if self._session is not None:
+                await self._session.add_items(
+                    [{"type": "message", "role": "assistant", "content": "A", "id": FAKE_RESPONSES_ID}]
+                )
 
         def to_input_list(self) -> list[dict[str, Any]]:
             return self._input_history + [
@@ -267,7 +273,9 @@ async def test_stream_endpoint_streamed_chunks_normalize_fake_item_ids(
 
     def _run_streamed_stub(*_args: Any, **kwargs: Any) -> DummyStreamedResult:
         agent_arg = cast(Agent, kwargs["starting_agent"])
-        return DummyStreamedResult(cast(list[dict[str, Any]], kwargs.get("input", [])), agent_arg)
+        return DummyStreamedResult(
+            cast(list[dict[str, Any]], kwargs.get("input", [])), agent_arg, kwargs.get("session")
+        )
 
     monkeypatch.setattr("agents.Runner.run_streamed", _run_streamed_stub)
 

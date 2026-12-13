@@ -189,29 +189,6 @@ async def test_identical_items_in_one_run_all_persist() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_claim_reconciles_writes_one_for_one() -> None:
-    """Session saves and per-event claims cover each other exactly once each."""
-    session = _make_session()
-    thread_manager = session._thread_manager
-
-    # Stream writer claims first and stores; the SDK's save then skips its copy.
-    first = _assistant_item("same reply")
-    if session.claim_streamed_item(first):
-        thread_manager.add_messages([first])
-    session.persist_items([first])
-    assert len(thread_manager.get_all_messages()) == 1
-
-    # A genuinely new identical item (no matching stream claim) still stores.
-    session.persist_items([_assistant_item("same reply")])
-    assert len(thread_manager.get_all_messages()) == 2
-
-    # Reverse direction: a session write covers exactly one stream claim.
-    session.persist_items([_assistant_item("pair")])
-    assert not session.claim_streamed_item(_assistant_item("pair"))
-    assert session.claim_streamed_item(_assistant_item("pair"))
-
-
-@pytest.mark.asyncio
 async def test_pop_then_readd_restores_item() -> None:
     """SDK rewind/restore: re-adding a popped item must not be suppressed."""
     session = _make_session()

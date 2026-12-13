@@ -215,7 +215,6 @@ def test_prune_guardrail_messages_drops_subagent_history():
 
     cleaned = prune_guardrail_messages(
         messages,
-        initial_saved_count=0,
         run_trace_id=run_trace_id,
         collapse_to_root=True,
     )
@@ -234,10 +233,10 @@ async def test_input_guardrail_streaming_strict_prunes_and_raises(monkeypatch, m
     pruned_history = [{"role": "assistant", "content": "kept"}]
     observed_calls: list[dict[str, object]] = []
 
-    def fake_prune(messages, *, initial_saved_count, run_trace_id, collapse_to_root):
+    def fake_prune(messages, *, run_trace_id, agent_run_id=None, collapse_to_root=False):
         observed_calls.append(
             {
-                "initial_saved_count": initial_saved_count,
+                "agent_run_id": agent_run_id,
                 "run_trace_id": run_trace_id,
                 "collapse_to_root": collapse_to_root,
                 "message_count": len(messages),
@@ -292,7 +291,7 @@ async def test_input_guardrail_streaming_friendly_prunes_and_streams(monkeypatch
     pruned_history = [{"role": "assistant", "content": "friendly"}]
     prune_invocations = 0
 
-    def fake_prune(messages, *, initial_saved_count, run_trace_id, collapse_to_root):
+    def fake_prune(messages, *, run_trace_id, agent_run_id=None, collapse_to_root=False):
         nonlocal prune_invocations
         prune_invocations += 1
         return list(pruned_history)

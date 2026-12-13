@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from agents import (
     InputGuardrailTripwireTriggered,
@@ -137,3 +137,179 @@ def append_guardrail_feedback(
         )
 
         agency_context.thread_manager.add_messages(to_persist)  # type: ignore[arg-type]
+
+
+GUARDRAIL_ORIGINS = {"input_guardrail_message", "input_guardrail_error"}
+SENTINEL_TRACE_IDS = {"no-op", "", None}
+
+
+def prune_guardrail_messages(
+    all_messages: list[TResponseInputItem],
+    *,
+    run_trace_id: str,
+    agent_run_id: str | None = None,
+    collapse_to_root: bool = False,
+) -> list[TResponseInputItem]:
+    """Remove descendant message branches owned by a run that tripped an input guardrail.
+
+    Identifies the guarded run and its descendants by run ownership (``run_trace_id`` and
+    ``agent_run_id``) rather than by a list position, so concurrent sibling runs and earlier
+    turns in the shared store are never affected.
+    """
+    drop_agent_run_ids, drop_callers = _collect_guardrail_branch_sets(
+        all_messages,
+        run_trace_id=run_trace_id,
+        agent_run_id=agent_run_id,
+    )
+    if collapse_to_root:
+        return _collapse_guardrail_history_to_root(
+            all_messages,
+            run_trace_id=run_trace_id,
+            drop_agent_run_ids=drop_agent_run_ids,
+            drop_callers=drop_callers,
+        )
+
+    return _filter_guardrail_tail_messages(
+        all_messages,
+        run_trace_id=run_trace_id,
+        drop_agent_run_ids=drop_agent_run_ids,
+        drop_callers=drop_callers,
+    )
+
+
+def _is_in_trace(msg_trace_id: Any, run_trace_id: str) -> bool:
+    return msg_trace_id == run_trace_id or msg_trace_id in SENTINEL_TRACE_IDS
+
+
+def _first_owned_index(
+    messages: list[TResponseInputItem],
+    *,
+    run_trace_id: str,
+    drop_agent_run_ids: set[str],
+) -> int:
+    if not drop_agent_run_ids:
+        return len(messages)
+    for idx, msg in enumerate(messages):
+        msg_dict = cast(dict[str, Any], msg)
+        if (
+            _is_in_trace(msg_dict.get("run_trace_id"), run_trace_id)
+            and msg_dict.get("agent_run_id") in drop_agent_run_ids
+        ):
+            return idx
+    return len(messages)
+
+
+def _collapse_guardrail_history_to_root(
+    all_messages: list[TResponseInputItem],
+    *,
+    run_trace_id: str,
+    drop_agent_run_ids: set[str],
+    drop_callers: set[str],
+) -> list[TResponseInputItem]:
+    start_idx = _first_owned_index(all_messages, run_trace_id=run_trace_id, drop_agent_run_ids=drop_agent_run_ids)
+    kept: list[TResponseInputItem] = list(all_messages[:start_idx])
+    for msg in all_messages[start_idx:]:
+        msg_dict = cast(dict[str, Any], msg)
+        if not _is_in_trace(msg_dict.get("run_trace_id"), run_trace_id):
+            kept.append(msg)
+            continue
+        if msg_dict.get("callerAgent") is None:
+            origin = msg_dict.get("message_origin")
+            role = msg_dict.get("role")
+            msg_run_id = msg_dict.get("agent_run_id")
+            if msg_run_id in drop_agent_run_ids and role != "user" and origin not in GUARDRAIL_ORIGINS:
+                continue
+            kept.append(msg)
+            continue
+        caller_agent = msg_dict.get("callerAgent")
+        agent_name = msg_dict.get("agent")
+        msg_run_id = msg_dict.get("agent_run_id")
+        if (
+            (isinstance(msg_run_id, str) and msg_run_id in drop_agent_run_ids)
+            or (isinstance(caller_agent, str) and caller_agent in drop_callers)
+            or not drop_callers
+        ):
+            if isinstance(agent_name, str):
+                drop_callers.add(agent_name)
+            if isinstance(msg_run_id, str):
+                drop_agent_run_ids.add(msg_run_id)
+            continue
+        kept.append(msg)
+    return kept
+
+
+def _collect_guardrail_branch_sets(
+    all_messages: list[TResponseInputItem],
+    *,
+    run_trace_id: str,
+    agent_run_id: str | None = None,
+) -> tuple[set[str], set[str]]:
+    drop_agent_run_ids: set[str] = set()
+    drop_callers: set[str] = set()
+    if isinstance(agent_run_id, str) and agent_run_id:
+        drop_agent_run_ids.add(agent_run_id)
+    for msg in all_messages:
+        msg_dict = cast(dict[str, Any], msg)
+        if not _is_in_trace(msg_dict.get("run_trace_id"), run_trace_id):
+            continue
+        msg_run_id = msg_dict.get("agent_run_id")
+        agent_name = msg_dict.get("agent")
+        if isinstance(agent_run_id, str) and agent_run_id:
+            if msg_run_id == agent_run_id and isinstance(agent_name, str):
+                drop_callers.add(agent_name)
+            continue
+        if msg_dict.get("message_origin") not in GUARDRAIL_ORIGINS:
+            continue
+        if isinstance(msg_run_id, str):
+            drop_agent_run_ids.add(msg_run_id)
+        if isinstance(agent_name, str):
+            drop_callers.add(agent_name)
+    return drop_agent_run_ids, drop_callers
+
+
+def _filter_guardrail_tail_messages(
+    all_messages: list[TResponseInputItem],
+    *,
+    run_trace_id: str,
+    drop_agent_run_ids: set[str],
+    drop_callers: set[str],
+) -> list[TResponseInputItem]:
+    start_idx = _first_owned_index(all_messages, run_trace_id=run_trace_id, drop_agent_run_ids=drop_agent_run_ids)
+    cleaned: list[TResponseInputItem] = list(all_messages[:start_idx])
+    for msg in all_messages[start_idx:]:
+        msg_dict = cast(dict[str, Any], msg)
+        msg_trace_id = msg_dict.get("run_trace_id")
+        msg_run_id = msg_dict.get("agent_run_id")
+        caller_agent = msg_dict.get("callerAgent")
+        agent_name = msg_dict.get("agent")
+        origin = msg_dict.get("message_origin")
+        role = msg_dict.get("role")
+
+        if not _is_in_trace(msg_trace_id, run_trace_id):
+            cleaned.append(msg)
+            continue
+
+        if isinstance(origin, str) and origin in GUARDRAIL_ORIGINS:
+            cleaned.append(msg)
+            continue
+
+        if role == "user" and caller_agent is None:
+            cleaned.append(msg)
+            continue
+
+        if isinstance(msg_run_id, str) and msg_run_id in drop_agent_run_ids:
+            if role == "user":
+                cleaned.append(msg)
+                continue
+            continue
+
+        if isinstance(caller_agent, str) and caller_agent in drop_callers:
+            if isinstance(agent_name, str):
+                drop_callers.add(agent_name)
+            if isinstance(msg_run_id, str):
+                drop_agent_run_ids.add(msg_run_id)
+            continue
+
+        cleaned.append(msg)
+
+    return cleaned
