@@ -94,24 +94,27 @@ jobs:
         if: github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.head.repo.fork)
         run: uv run pytest tests/test_*_modules
 
-  tests_py312:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  tests_compat:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Set up uv (Python 3.12)
+      - name: Set up uv (Python ${{ matrix.python-version }})
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
         run: make sync
 
-      - name: Run tests with coverage (3.12)
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: make coverage
+      - name: Verify base install imports
+        run: make test-base-install
+
+      - name: Run offline unit tests
+        run: uv run pytest tests/test_*_modules
