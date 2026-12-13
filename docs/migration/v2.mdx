@@ -32,6 +32,7 @@ pip install --pre "agency-swarm==2.0.0b1"
 | Starts a server or a browser demo | [Server and demo hosts](#server-and-demo-hosts) |
 | Uses `enable_agui`, `Agency.copilot_demo()`, `AguiAdapter` or `ag-ui-protocol` | [AG-UI and CopilotKit demo](#ag-ui-and-copilotkit-demo) |
 | Sets `OPENAI_BASE_URL` to an endpoint that is not OpenAI | [OpenAI traces](#openai-traces) |
+| Reads `save_threads_callback` mid-stream | [Streaming history saves](#streaming-history-saves) |
 | Uses removed v1 APIs (`SendMessageHandoff`, `get_agency_structure`, `throw_input_guardrail_error`, `user_context`, `PersistenceHooks`, or `terminal_demo`) | [Removed APIs](#removed-apis) |
 
 If no row matches your code, the new install is all you need.
@@ -385,3 +386,7 @@ response = await agency.get_response(
 </CodeGroup>
 
 See [Agency Context](/additional-features/agency-context) to carry state from one run to the next.
+
+## Streaming history saves
+
+Streamed runs now save history once per finished turn through the Agents SDK session, matching non-streamed runs, rather than after each streamed item. Live clients that need incremental updates during a turn should read the yielded stream events.
