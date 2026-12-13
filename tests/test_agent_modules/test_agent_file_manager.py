@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 from unittest.mock import Mock, call, patch
 
+import httpx2
 import pytest
 from agents import CodeInterpreterTool, FileSearchTool
 from agents.exceptions import AgentsException
@@ -149,8 +150,7 @@ class TestAgentFileManager:
             not_found_agent.files_folder_path = Path("/tmp/test")
             not_found_agent._associated_vector_store_id = "vs_missing123"
             not_found_agent.client_sync.files.create.return_value = Mock(id="file-123")
-            not_found_response = Mock()
-            not_found_response.status_code = 404
+            not_found_response = httpx2.Response(404, request=httpx2.Request("GET", "https://example.test"))
             not_found_agent.client_sync.vector_stores.retrieve.side_effect = NotFoundError(
                 "Vector store not found", response=not_found_response, body={"error": "not_found"}
             )
@@ -309,7 +309,7 @@ class TestAgentFileManager:
 
         not_found_error = NotFoundError(
             "missing",
-            response=Mock(status_code=404),
+            response=httpx2.Response(404, request=httpx2.Request("GET", "https://example.test")),
             body={"error": "not_found"},
         )
         mock_agent.client_sync.vector_stores.files.retrieve.side_effect = [
