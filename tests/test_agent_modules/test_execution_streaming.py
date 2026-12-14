@@ -1,4 +1,11 @@
-from agency_swarm.agent.execution_streaming import prune_guardrail_messages
+from types import SimpleNamespace
+
+from agents import Agent as SDKAgent
+from agents.stream_events import AgentUpdatedStreamEvent
+
+from agency_swarm.agent.execution_streaming import _update_names_from_event, prune_guardrail_messages
+from agency_swarm.context import MasterContext
+from agency_swarm.utils.thread import ThreadManager
 
 
 def _build_message(
@@ -56,7 +63,6 @@ def test_prune_guardrail_messages_parent_run_only_keeps_user_and_guidance() -> N
 
     pruned = prune_guardrail_messages(
         all_messages,
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
@@ -102,7 +108,6 @@ def test_prune_guardrail_messages_child_run_keeps_trigger_input_and_guidance() -
 
     pruned = prune_guardrail_messages(
         all_messages,
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
@@ -139,7 +144,6 @@ def test_prune_guardrail_messages_preserves_other_traces() -> None:
 
     pruned = prune_guardrail_messages(
         all_messages,
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
@@ -180,7 +184,6 @@ def test_prune_guardrail_messages_drops_no_op_trace_descendants() -> None:
 
     pruned = prune_guardrail_messages(
         all_messages,
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
@@ -252,7 +255,6 @@ def test_prune_guardrail_messages_drops_nested_agent_user_and_errors() -> None:
             db_guardrail_guidance,
             top_guardrail_message,
         ],
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
@@ -308,7 +310,6 @@ def test_prune_guardrail_messages_preserves_parent_guidance_after_child_guardrai
 
     pruned = prune_guardrail_messages(
         [real_user, parent_prompt, db_guardrail_guidance, parent_guidance],
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
@@ -349,7 +350,6 @@ def test_prune_guardrail_messages_keeps_child_guardrail_guidance_for_parent() ->
 
     pruned = prune_guardrail_messages(
         [real_user, db_prompt, db_guardrail_message],
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
@@ -407,8 +407,82 @@ def test_prune_guardrail_messages_drops_descendants_after_guardrail() -> None:
 
     pruned = prune_guardrail_messages(
         [real_user, db_user, email_guardrail_guidance, descendant_after_guardrail, parent_guidance],
-        initial_saved_count=1,
         run_trace_id="trace_guardrail",
     )
 
     assert pruned == [real_user, email_guardrail_guidance, parent_guidance]
+
+
+def test_prune_guardrail_messages_scopes_by_agent_run_id_preserving_siblings() -> None:
+    """Run-ownership pruning preserves earlier turns and sibling runs in the shared store."""
+    earlier_user = _build_message(role="user", agent_run_id="agent_run_turn1", agent="Router")
+    earlier_assistant = _build_message(role="assistant", agent_run_id="agent_run_turn1", agent="Router")
+    sibling_assistant = _build_message(
+        role="assistant",
+        parent_run_id="call_sibling",
+        agent_run_id="agent_run_sibling",
+        caller_agent="Router",
+        agent="SiblingAgent",
+    )
+    guarded_user = _build_message(
+        role="user",
+        parent_run_id="call_guarded",
+        agent_run_id="agent_run_guarded",
+        caller_agent="Router",
+        agent="GuardedAgent",
+    )
+    guarded_assistant = _build_message(
+        role="assistant",
+        parent_run_id="call_guarded",
+        agent_run_id="agent_run_guarded",
+        caller_agent="Router",
+        agent="GuardedAgent",
+    )
+    guarded_guidance = _build_message(
+        role="assistant",
+        message_origin="input_guardrail_message",
+        parent_run_id="call_guarded",
+        agent_run_id="agent_run_guarded",
+        caller_agent="Router",
+        agent="GuardedAgent",
+    )
+
+    pruned = prune_guardrail_messages(
+        [earlier_user, earlier_assistant, sibling_assistant, guarded_user, guarded_assistant, guarded_guidance],
+        run_trace_id="trace_guardrail",
+        agent_run_id="agent_run_guarded",
+    )
+
+    assert pruned == [earlier_user, earlier_assistant, sibling_assistant, guarded_user, guarded_guidance]
+
+
+def test_update_names_from_event_preserves_initial_run_id_and_updates_on_switch() -> None:
+    """Initial AgentUpdatedStreamEvent keeps the run ID; agent switches or explicit IDs update it."""
+    agent_a = SDKAgent(name="AgentA", instructions="a")
+    agent_b = SDKAgent(name="AgentB", instructions="b")
+    master_context = MasterContext(thread_manager=ThreadManager(), agents={})
+    master_context._current_agent_run_id = "agent_run_initial"
+
+    name, run_id = _update_names_from_event(
+        AgentUpdatedStreamEvent(new_agent=agent_a),
+        "AgentA",
+        "agent_run_initial",
+        master_context,
+    )
+    assert (name, run_id) == ("AgentA", "agent_run_initial")
+    assert master_context._current_agent_run_id == "agent_run_initial"
+
+    name, switched_run_id = _update_names_from_event(
+        AgentUpdatedStreamEvent(new_agent=agent_b),
+        name,
+        run_id,
+        master_context,
+    )
+    assert name == "AgentB"
+    assert switched_run_id != "agent_run_initial"
+    assert master_context._current_agent_run_id == switched_run_id
+
+    explicit_event = SimpleNamespace(type="agent_updated_stream_event", new_agent=agent_b, id="custom_run_id")
+    name, explicit_run_id = _update_names_from_event(explicit_event, name, switched_run_id, master_context)
+    assert (name, explicit_run_id) == ("AgentB", "custom_run_id")
+    assert master_context._current_agent_run_id == "custom_run_id"

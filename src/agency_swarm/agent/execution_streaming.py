@@ -30,13 +30,8 @@ from agency_swarm.streaming.utils import add_agent_name_to_event
 from agency_swarm.tools.mcp_manager import default_mcp_manager
 from agency_swarm.utils.model_utils import get_usage_tracking_model_name
 
-from .execution_guardrails import append_guardrail_feedback, extract_guardrail_texts
-from .execution_stream_persistence import (
-    StreamMetadataStore,
-    _persist_run_item_if_needed,
-    _persist_streamed_items,
-    _update_names_from_event,
-)
+from .execution_guardrails import append_guardrail_feedback, extract_guardrail_texts, prune_guardrail_messages
+from .execution_helpers import extract_hosted_tool_results_if_needed
 from .execution_stream_response import StreamingRunResponse
 
 __all__ = [
@@ -60,68 +55,56 @@ class _UsageTrackingRunResult(typing.Protocol):
     _main_agent_model: str
 
 
-GUARDRAIL_ORIGINS = {"input_guardrail_message", "input_guardrail_error"}
-SENTINEL_TRACE_IDS = {"no-op", "", None}
+def _update_names_from_event(
+    event: Any,
+    current_stream_agent_name: str,
+    current_agent_run_id: str,
+    master_context_for_run: MasterContext,
+) -> tuple[str, str]:
+    """Derive agent name and run id updates from a streaming event."""
+    if getattr(event, "_forwarded", False):
+        return current_stream_agent_name, current_agent_run_id
+
+    try:
+        if getattr(event, "type", None) == "run_item_stream_event":
+            if getattr(event, "name", None) == "handoff_occured":
+                item = getattr(event, "item", None)
+                target = MessageFormatter.extract_handoff_target_name(item) if item is not None else None
+                if target:
+                    current_stream_agent_name = target
+                    current_agent_run_id = f"agent_run_{uuid.uuid4().hex}"
+                    master_context_for_run._current_agent_run_id = current_agent_run_id
+        elif getattr(event, "type", None) == "agent_updated_stream_event":
+            new_agent = getattr(event, "new_agent", None)
+            if new_agent is not None and hasattr(new_agent, "name") and new_agent.name:
+                event_id = getattr(event, "id", None)
+                if isinstance(event_id, str) and event_id:
+                    current_agent_run_id = event_id
+                elif new_agent.name != current_stream_agent_name:
+                    current_agent_run_id = f"agent_run_{uuid.uuid4().hex}"
+                current_stream_agent_name = new_agent.name
+                master_context_for_run._current_agent_run_id = current_agent_run_id
+    except Exception:
+        pass
+    return current_stream_agent_name, current_agent_run_id
 
 
-def prune_guardrail_messages(
-    all_messages: list[TResponseInputItem],
+def _persist_hosted_tool_outputs(
     *,
-    initial_saved_count: int,
-    run_trace_id: str,
-    collapse_to_root: bool = False,
-) -> list[TResponseInputItem]:
-    """
-    Remove descendant message branches recorded after an input guardrail trip.
-
-    Algorithm (evidence of multi-level flows):
-    1. Identify every message tagged with ``input_guardrail_message`` or ``input_guardrail_error``.
-       Their ``agent_run_id`` represents the branch root that must be trimmed and their ``agent``
-       name seeds a caller set so that all delegations spawned from that agent are removed.
-    2. Walk the new tail of the history (messages persisted during the failed streaming turn) and
-       keep only those messages that either belong to other traces, precede the guardrail, or
-       provide essential retry context (user inputs for guarded agents + the guardrail guidance).
-    3. Any message whose ``callerAgent`` is the guardrailed agent (or a descendant) is dropped so
-       that delegated agents disappear entirely when the guardrail fires before the handoff
-       completes. This preserves the illusion that execution stopped at the trip point.
-
-    Example:
-
-    .. code-block:: text
-
-        CustomerSupportAgent (root, run_id=parent)
-        └── DatabaseAgent (run_id=db, caller=CustomerSupportAgent)
-            └── EmailAgent (run_id=email, caller=DatabaseAgent)  <-- guardrail trips here
-
-    - If the guardrail trips at ``EmailAgent``, we keep the CustomerSupportAgent user message,
-      the DatabaseAgent user request (because it is above the lowest guardrail level), and both
-      guardrail guidance messages (Email + propagated CustomerSupport). Only EmailAgent's
-      descendants are removed.
-    - If the guardrail trips immediately at ``CustomerSupportAgent``, the Database/Email branches
-      never survive pruning because their ``callerAgent`` chain originates from the guarded
-      agent, so the final history collapses to only the root user + guidance pair.
-
-    This mirrors the streaming SDK behavior where guardrail-triggered runs suppress session saves
-    for assistant outputs while retaining the actionable context for the next retry. When
-    ``collapse_to_root`` is True (top-level guardrail), the function drops every nested branch and
-    keeps only messages whose ``callerAgent`` is ``None`` so the history reflects exactly what the
-    user saw.
-    """
-    preserved = list(all_messages[:initial_saved_count])
-    new_messages = list(all_messages[initial_saved_count:])
-    if collapse_to_root:
-        root_only = _collapse_guardrail_history_to_root(new_messages, run_trace_id=run_trace_id)
-        return preserved + root_only
-
-    drop_agent_run_ids, drop_callers = _collect_guardrail_branch_sets(new_messages)
-    cleaned_tail = _filter_guardrail_tail_messages(
-        new_messages,
-        run_trace_id=run_trace_id,
-        drop_agent_run_ids=drop_agent_run_ids,
-        drop_callers=drop_callers,
-    )
-
-    return preserved + cleaned_tail
+    agent: "Agent",
+    run_items: list[RunItem],
+    sender_name: str | None,
+    agency_context: "AgencyContext",
+) -> None:
+    """Append synthetic hosted-tool outputs after a streamed run, matching non-streaming."""
+    if not agency_context.thread_manager or not run_items:
+        return
+    hosted_tool_outputs = extract_hosted_tool_results_if_needed(agent, run_items, sender_name)
+    if not hosted_tool_outputs:
+        return
+    filtered_items = MessageFilter.filter_messages(hosted_tool_outputs)
+    normalized_items = StreamIdNormalizer().normalize_message_dicts(filtered_items)
+    agency_context.thread_manager.add_messages(normalized_items)
 
 
 def perform_streamed_run(
@@ -205,16 +188,8 @@ def run_stream_with_guardrails(
             input_guardrail_from_exception = False
             exception_guardrail_guidance = ""
             input_guardrail_exception: InputGuardrailTripwireTriggered | None = None
-            collected_items: list[RunItem] = []
-            metadata_store = StreamMetadataStore()
             id_normalizer = StreamIdNormalizer()
             streaming_result: RunResultStreaming | None = None
-            initial_messages: list[TResponseInputItem] = []
-            if agency_context and agency_context.thread_manager:
-                try:
-                    initial_messages = agency_context.thread_manager.get_all_messages()
-                except Exception:
-                    pass
 
             async def _streaming_worker(
                 input_items=input_items,
@@ -437,22 +412,6 @@ def run_stream_with_guardrails(
 
                     event = id_normalizer.normalize_stream_event(event)
 
-                    if isinstance(event, RunItemStreamEvent) and event.item:
-                        collected_items.append(event.item)
-
-                    _persist_run_item_if_needed(
-                        event,
-                        agent=agent,
-                        sender_name=sender_name,
-                        parent_run_id=parent_run_id,
-                        run_trace_id=run_trace_id,
-                        current_stream_agent_name=current_stream_agent_name,
-                        current_agent_run_id=current_agent_run_id,
-                        agency_context=agency_context,
-                        metadata_store=metadata_store,
-                        session=session,
-                    )
-
                     yield event
 
                 input_guardrail_tripped = input_guardrail_from_exception
@@ -477,8 +436,8 @@ def run_stream_with_guardrails(
                     if agency_context and agency_context.thread_manager:
                         pruned_messages = prune_guardrail_messages(
                             agency_context.thread_manager.get_all_messages(),
-                            initial_saved_count=len(initial_messages),
                             run_trace_id=run_trace_id,
+                            agent_run_id=session.agent_run_id,
                             collapse_to_root=sender_name is None,
                         )
                         agency_context.thread_manager.replace_messages(pruned_messages)
@@ -494,21 +453,18 @@ def run_stream_with_guardrails(
                     ):
                         wrapper._resolve_exception(input_guardrail_exception)
                         raise input_guardrail_exception
-                    if agency_context and agency_context.thread_manager and streaming_result is not None:
-                        if not input_guardrail_tripped:
-                            _persist_streamed_items(
-                                streaming_result=streaming_result,
-                                metadata_store=metadata_store,
-                                collected_items=collected_items,
-                                agent=agent,
-                                sender_name=sender_name,
-                                parent_run_id=parent_run_id,
-                                run_trace_id=run_trace_id,
-                                fallback_agent_run_id=current_agent_run_id,
-                                session_agent_run_id=session.agent_run_id,
-                                agency_context=agency_context,
-                                initial_messages=initial_messages,
-                            )
+                    if (
+                        agency_context
+                        and agency_context.thread_manager
+                        and streaming_result is not None
+                        and not input_guardrail_tripped
+                    ):
+                        _persist_hosted_tool_outputs(
+                            agent=agent,
+                            run_items=list(getattr(streaming_result, "new_items", None) or []),
+                            sender_name=sender_name,
+                            agency_context=agency_context,
+                        )
                     if streaming_result is not None:
                         if result_callback is not None:
                             try:
@@ -533,7 +489,7 @@ def run_stream_with_guardrails(
                     run_trace_id=run_trace_id,
                     current_agent_run_id=current_agent_run_id,
                     exception=guardrail_exception,
-                    include_assistant=False,
+                    include_assistant=True,
                 )
                 # Rotate run id so retry placeholder ids cannot collide with the
                 # failed attempt's preserved messages during deduplication.
@@ -563,14 +519,6 @@ def run_stream_with_guardrails(
                         with suppress(asyncio.CancelledError):
                             await forward_task
 
-                    if agency_context and agency_context.thread_manager:
-                        all_messages = agency_context.thread_manager.get_all_messages()
-                        cleaned = MessageFilter.remove_duplicates(all_messages)
-                        cleaned = MessageFilter.filter_messages(cleaned)
-                        cleaned = MessageFilter.remove_orphaned_messages(cleaned)
-                        agency_context.thread_manager.replace_messages(cleaned)
-                        agency_context.thread_manager.persist()
-
                     if streaming_result and master_context_for_run:
                         try:
                             sub_raw_responses = master_context_for_run._sub_agent_raw_responses
@@ -597,82 +545,3 @@ def run_stream_with_guardrails(
         cancel_state=cancel_state,
     )
     return wrapper
-
-
-def _collapse_guardrail_history_to_root(
-    new_messages: list[TResponseInputItem],
-    *,
-    run_trace_id: str,
-) -> list[TResponseInputItem]:
-    return [
-        msg
-        for msg in new_messages
-        if isinstance(msg, dict)
-        and (msg.get("run_trace_id") == run_trace_id or msg.get("run_trace_id") in SENTINEL_TRACE_IDS)
-        and msg.get("callerAgent") is None
-    ]
-
-
-def _collect_guardrail_branch_sets(
-    new_messages: list[TResponseInputItem],
-) -> tuple[set[str], set[str]]:
-    drop_agent_run_ids: set[str] = set()
-    drop_callers: set[str] = set()
-    for msg in new_messages:
-        msg_dict = cast(dict[str, Any], msg)
-        if msg_dict.get("message_origin") not in GUARDRAIL_ORIGINS:
-            continue
-        agent_run_id = msg_dict.get("agent_run_id")
-        if isinstance(agent_run_id, str):
-            drop_agent_run_ids.add(agent_run_id)
-        agent_name = msg_dict.get("agent")
-        if isinstance(agent_name, str):
-            drop_callers.add(agent_name)
-    return drop_agent_run_ids, drop_callers
-
-
-def _filter_guardrail_tail_messages(
-    new_messages: list[TResponseInputItem],
-    *,
-    run_trace_id: str,
-    drop_agent_run_ids: set[str],
-    drop_callers: set[str],
-) -> list[TResponseInputItem]:
-    cleaned_tail: list[TResponseInputItem] = []
-    for msg in new_messages:
-        msg_dict = cast(dict[str, Any], msg)
-        msg_trace_id = msg_dict.get("run_trace_id")
-        agent_run_id = msg_dict.get("agent_run_id")
-        caller_agent = msg_dict.get("callerAgent")
-        agent_name = msg_dict.get("agent")
-        origin = msg_dict.get("message_origin")
-        role = msg_dict.get("role")
-
-        if msg_trace_id != run_trace_id and msg_trace_id not in SENTINEL_TRACE_IDS:
-            cleaned_tail.append(msg)
-            continue
-
-        if isinstance(origin, str) and origin in GUARDRAIL_ORIGINS:
-            cleaned_tail.append(msg)
-            continue
-
-        if role == "user" and caller_agent is None:
-            cleaned_tail.append(msg)
-            continue
-
-        if isinstance(agent_run_id, str) and agent_run_id in drop_agent_run_ids:
-            if role == "user":
-                cleaned_tail.append(msg)
-                continue
-            continue
-
-        if isinstance(caller_agent, str) and caller_agent in drop_callers:
-            if isinstance(agent_name, str):
-                drop_callers.add(agent_name)
-            if isinstance(agent_run_id, str):
-                drop_agent_run_ids.add(agent_run_id)
-            continue
-
-        cleaned_tail.append(msg)
-
-    return cleaned_tail

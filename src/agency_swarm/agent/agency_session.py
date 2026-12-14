@@ -14,12 +14,10 @@ linear per-conversation contract onto Agency Swarm's semantics:
   ``get_items`` strips it and applies the model-facing sanitizers, while
   ``add_items`` enriches items before they are stored, tracking handoffs so
   items generated after a transfer are attributed to the target agent.
-- ``persist_items`` reconciles against this session's own write counters
+- ``persist_items`` reconciles against this session's own new-input counter
   (bounded, sequence-based — never a store scan): input persisted at
-  construction, items the per-stream-event writer
-  (``execution_stream_persistence``) already claimed this run, and session
-  writes the stream writer must skip when a turn-end save races the event
-  queue. Identical items from other slices, turns or runs always persist.
+  construction is skipped when the SDK re-passes its normalized copies.
+  Identical items from other slices, turns or runs always persist.
 """
 
 from __future__ import annotations
@@ -124,21 +122,15 @@ class AgencySession(SessionABC):
         self._own_input_ids: set[int] = {id(item) for item in self._new_input_items}
         # Per-session, sequence-bounded reconciliation — never a store scan. The SDK
         # only passes genuinely new items to add_items (it tracks
-        # _current_turn_persisted_item_count), so the only copies suppressed are:
-        # - _new_input_fps: the new input already persisted at construction, which
-        #   the SDK re-passes as normalized callback-output copies (bounded by the
-        #   number of input items — identical model output is never suppressed);
-        # - _stream_written_fps: items the per-event writer already claimed this
-        #   run (consumed one-for-one);
-        # - _session_written_fps: items this session stored (consumed one-for-one
-        #   by stream-writer claims when a turn-end save races the event queue).
+        # _current_turn_persisted_item_count), so the only copies suppressed are
+        # _new_input_fps: the new input already persisted at construction, which
+        # the SDK re-passes as normalized callback-output copies (bounded by the
+        # number of input items — identical model output is never suppressed).
         self._new_input_fps: Counter[str] = Counter()
         for raw_item in self._new_input_items:
             key = _canonical_fingerprint(raw_item)
             if key is not None:
                 self._new_input_fps[key] += 1
-        self._stream_written_fps: Counter[str] = Counter()
-        self._session_written_fps: Counter[str] = Counter()
         # New input is persisted up front (legacy prepare-time semantics). While
         # it is still pending as this run's fresh input it is excluded from the
         # history view so the model never sees it twice; the first session_input
@@ -163,14 +155,6 @@ class AgencySession(SessionABC):
         popped = self._thread_manager.pop_message_for_pair(self._agent.name, self._sender_name)
         if popped is None:
             return None
-        # Keep the write counters honest so a rewind/restore re-save of the same
-        # item is not suppressed by the write that was just undone.
-        fingerprint = _canonical_fingerprint(popped)
-        if fingerprint is not None:
-            if self._session_written_fps.get(fingerprint, 0) > 0:
-                self._session_written_fps[fingerprint] -= 1
-            elif self._stream_written_fps.get(fingerprint, 0) > 0:
-                self._stream_written_fps[fingerprint] -= 1
         stripped = MessageFormatter.strip_agency_metadata([cast(dict[str, Any], popped)])
         return cast(TResponseInputItem, stripped[0])
 
@@ -237,23 +221,6 @@ class AgencySession(SessionABC):
 
         return _merge
 
-    def claim_streamed_item(self, item: TResponseInputItem) -> bool:
-        """Decide whether the per-event stream writer should persist ``item`` itself.
-
-        Returns False when this session already stored an equivalent item this run,
-        consuming that recorded write one-for-one; otherwise records the pending
-        stream write so a later ``persist_items`` call for the same turn item skips
-        it. Both directions are matched only against this session's own counters,
-        so identical items written by other slices or earlier runs never suppress.
-        """
-        fingerprint = _canonical_fingerprint(item)
-        if fingerprint is not None and self._session_written_fps.get(fingerprint, 0) > 0:
-            self._session_written_fps[fingerprint] -= 1
-            return False
-        if fingerprint is not None:
-            self._stream_written_fps[fingerprint] += 1
-        return True
-
     def persist_new_input(self) -> None:
         """Persist this run's new input immediately, like the legacy prepare step.
 
@@ -269,11 +236,10 @@ class AgencySession(SessionABC):
 
         Reconciliation is per-session and sequence-bounded rather than a store
         scan: the SDK never re-passes items it already saved, so suppression only
-        applies to (a) the new input persisted at construction when the SDK
-        re-passes its normalized copies, and (b) items the per-event stream
-        writer already claimed this run — each consumed one-for-one. Identical
-        items that are genuinely new (another turn, another slice, another run)
-        always persist.
+        applies to the new input persisted at construction when the SDK
+        re-passes its normalized copies — consumed one-for-one. Identical items
+        that are genuinely new (another turn, another slice, another run) always
+        persist.
 
         Returns the list of stored message dicts.
         """
@@ -281,23 +247,14 @@ class AgencySession(SessionABC):
         for item in items:
             fingerprint = _canonical_fingerprint(item)
             is_own_input = id(item) in self._own_input_ids
-            if fingerprint is not None and not is_own_input:
-                if self._new_input_fps.get(fingerprint, 0) > 0:
-                    self._new_input_fps[fingerprint] -= 1
-                    continue
-                if self._stream_written_fps.get(fingerprint, 0) > 0:
-                    self._stream_written_fps[fingerprint] -= 1
-                    continue
+            if fingerprint is not None and not is_own_input and self._new_input_fps.get(fingerprint, 0) > 0:
+                self._new_input_fps[fingerprint] -= 1
+                continue
             # The SDK may persist the model-facing form of items; the stored copy
             # always drops ephemeral content parts entirely.
             save_item = MessageFormatter.strip_ephemeral_content(item, drop_parts=True)
             if save_item is None or (isinstance(save_item, dict) and MessageFilter.should_filter(save_item)):
                 continue
-            # The construction write is already covered by _new_input_fps; only
-            # later writes register as coverage for stream-writer claims, so an
-            # assistant item echoing the user's input text is never suppressed.
-            if fingerprint is not None and not is_own_input:
-                self._session_written_fps[fingerprint] += 1
             enriched = MessageFormatter.add_agency_metadata(
                 save_item,
                 agent=self._current_agent_name,
