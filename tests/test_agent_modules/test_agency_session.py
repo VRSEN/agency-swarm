@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from agents import GuardrailFunctionOutput, TResponseInputItem, output_guardrail
+from agents import GuardrailFunctionOutput, TResponseInputItem, handoff, output_guardrail
 from agents.items import ModelResponse, TResponseOutputItem, TResponseStreamEvent
 from agents.models.interface import Model
 from agents.usage import Usage
@@ -21,7 +21,7 @@ from openai.types.responses import (
     ResponseOutputText,
 )
 
-from agency_swarm import Agency, Agent, ThreadManager
+from agency_swarm import Agency, Agent, ThreadManager, function_tool
 from agency_swarm.agent.agency_session import create_agency_session
 from agency_swarm.agent.context_types import AgencyContext
 from agency_swarm.messages import MessageFormatter
@@ -295,7 +295,7 @@ class _ScriptedHandoffModel(Model):
     def _next_output(self) -> TResponseOutputItem:
         kind, value = self._steps[self._index]
         self._index += 1
-        if kind == "handoff":
+        if kind == "call":
             return ResponseFunctionToolCall(
                 id=f"fc_{self._index}",
                 call_id=f"call_{self._index}",
@@ -345,6 +345,80 @@ class _ScriptedHandoffModel(Model):
         return _events()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("tool_name", "expected_agent"), [("lookup_owner", "AgentA"), ("transfer_to_AgentB", "AgentB")]
+)
+async def test_only_a_handoff_moves_the_reply_to_another_conversation(
+    stream: bool, tool_name: str, expected_agent: str
+) -> None:
+    @function_tool
+    def lookup_owner() -> str:
+        return json.dumps({"assistant": "AgentB"})
+
+    agent_a = Agent(
+        name="AgentA",
+        instructions="a",
+        tools=[lookup_owner],
+        model=_ScriptedHandoffModel([("call", tool_name), ("text", "Answer from AgentA")]),
+    )
+    agent_b = Agent(name="AgentB", instructions="b", model=_ScriptedHandoffModel([("text", "Answer from AgentB")]))
+    agency = Agency(agent_a, agent_b, communication_flows=[(agent_a, agent_b, Handoff)])
+    context = agency.get_agent_context("AgentA")
+    if stream:
+        async for _ in agent_a.get_response_stream("who?", sender_name="Caller", agency_context=context):
+            pass
+    else:
+        await agent_a.get_response("who?", sender_name="Caller", agency_context=context)
+
+    history = agency.thread_manager.get_conversation_history(expected_agent, "Caller")
+    assert f"Answer from {expected_agent}" in str(history[-1].get("content"))
+
+
+@pytest.mark.asyncio
+async def test_handoff_in_supplied_history_does_not_transfer_the_new_turn() -> None:
+    agent_a = Agent(name="AgentA", instructions="a", model=_ScriptedHandoffModel([("text", "Current answer")]))
+    agent_b = Agent(name="AgentB", instructions="b", model=DeterministicModel())
+    agency = Agency(agent_a, agent_b, communication_flows=[(agent_a, agent_b, Handoff)])
+    await agency.get_response(
+        [
+            {"type": "function_call", "name": "transfer_to_AgentB", "call_id": "past", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "past", "output": json.dumps({"assistant": "AgentB"})},
+            _user_item("New question"),
+        ],
+        recipient_agent="AgentA",
+    )
+    assert agency.thread_manager.get_all_messages()[-1]["agent"] == "AgentA"
+
+
+@pytest.mark.asyncio
+async def test_only_the_matching_custom_handoff_output_transfers_history_across_batches() -> None:
+    agent_b = Agent(name="AgentB", instructions="b", model=DeterministicModel())
+    agent_a = Agent(name="AgentA", instructions="a", model=DeterministicModel())
+    agent_a.handoffs = [handoff(agent_b, tool_name_override="route")]
+    agency = Agency(agent_a, agent_b)
+    session = _make_session(agent_name="AgentA", agency_context=agency.get_agent_context("AgentA"))
+    await session.add_items(
+        [
+            {"type": "function_call", "name": "route", "call_id": "route-1", "arguments": "{}"},
+            {"type": "function_call", "name": "lookup", "call_id": "lookup-1", "arguments": "{}"},
+        ]
+    )
+    output = json.dumps({"assistant": "AgentB"})
+    await session.add_items(
+        [
+            {"type": "function_call_output", "call_id": "lookup-1", "output": output},
+            {"type": "function_call_output", "call_id": "route-1", "output": output},
+            _assistant_item("Transferred"),
+        ]
+    )
+
+    stored = agency.thread_manager.get_all_messages()
+    assert stored[-2]["agent"] == "AgentA"  # The transfer output still belongs to its caller.
+    assert stored[-1]["agent"] == "AgentB"
+
+
 @output_guardrail
 def _reject_bad_output(ctx: Any, agent: Any, output: Any) -> GuardrailFunctionOutput:
     if "BAD" in str(output):
@@ -356,7 +430,7 @@ def _build_handoff_guardrail_agency() -> tuple[Agency, Agent]:
     agent_a = Agent(
         name="AgentA",
         instructions="a",
-        model=_ScriptedHandoffModel([("handoff", "transfer_to_AgentB"), ("text", "Retried answer from A")]),
+        model=_ScriptedHandoffModel([("call", "transfer_to_AgentB"), ("text", "Retried answer from A")]),
         validation_attempts=1,
     )
     agent_b = Agent(
