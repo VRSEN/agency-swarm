@@ -28,7 +28,8 @@ from collections import Counter
 from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any, cast
 
-from agents import TResponseInputItem
+from agents import Agent as SDKAgent, TResponseInputItem
+from agents.handoffs import Handoff as SDKHandoff
 from agents.memory import SessionABC, SessionInputCallback
 from agents.sandbox.capabilities.compaction import Compaction
 
@@ -112,6 +113,7 @@ class AgencySession(SessionABC):
         self._new_input_items = list(new_input_items)
         self._sanitize_store_false = sanitize_store_false
         self._current_agent_name = agent.name
+        self._pending_handoffs: dict[str, str] = {}
         self._normalize_seq: dict[str, int] = {}
         self._model_new_items: list[TResponseInputItem] | None = None
         # The SDK fingerprints session items for retry rewinds; our store normalizes
@@ -155,11 +157,14 @@ class AgencySession(SessionABC):
         popped = self._thread_manager.pop_message_for_pair(self._agent.name, self._sender_name)
         if popped is None:
             return None
+        if popped.get("type") == "function_call" and isinstance(call_id := popped.get("call_id"), str):
+            self._pending_handoffs.pop(call_id, None)
         stripped = MessageFormatter.strip_agency_metadata([cast(dict[str, Any], popped)])
         return cast(TResponseInputItem, stripped[0])
 
     async def clear_session(self) -> None:
         self._thread_manager.remove_messages_for_pair(self._agent.name, self._sender_name)
+        self._pending_handoffs.clear()
 
     # --- Agency-facing helpers ---------------------------------------------
 
@@ -171,6 +176,7 @@ class AgencySession(SessionABC):
     def reset_current_agent(self) -> None:
         """Reset attribution to the starting agent before a guardrail retry."""
         self._current_agent_name = self._agent.name
+        self._pending_handoffs.clear()
 
     @property
     def model_new_items(self) -> list[TResponseInputItem]:
@@ -232,16 +238,10 @@ class AgencySession(SessionABC):
         self._new_input_stored_ids.update(id(message) for message in stored)
 
     def persist_items(self, items: list[TResponseInputItem]) -> list[TResponseInputItem]:
-        """Store items with agency metadata.
+        """Return the items stored with agency metadata.
 
-        Reconciliation is per-session and sequence-bounded rather than a store
-        scan: the SDK never re-passes items it already saved, so suppression only
-        applies to the new input persisted at construction when the SDK
-        re-passes its normalized copies — consumed one-for-one. Identical items
-        that are genuinely new (another turn, another slice, another run) always
-        persist.
-
-        Returns the list of stored message dicts.
+        Suppress only the SDK's normalized copies of this session's initial
+        input, one for one. Identical items from other runs still persist.
         """
         to_store: list[TResponseInputItem] = []
         for item in items:
@@ -250,8 +250,6 @@ class AgencySession(SessionABC):
             if fingerprint is not None and not is_own_input and self._new_input_fps.get(fingerprint, 0) > 0:
                 self._new_input_fps[fingerprint] -= 1
                 continue
-            # The SDK may persist the model-facing form of items; the stored copy
-            # always drops ephemeral content parts entirely.
             save_item = MessageFormatter.strip_ephemeral_content(item, drop_parts=True)
             if save_item is None or (isinstance(save_item, dict) and MessageFilter.should_filter(save_item)):
                 continue
@@ -272,9 +270,9 @@ class AgencySession(SessionABC):
             if citations:
                 enriched["citations"] = citations  # type: ignore[typeddict-unknown-key]
             to_store.append(enriched)
-            handoff_target = self._handoff_target(save_item)
-            if handoff_target is not None:
-                self._current_agent_name = handoff_target
+            # Supplied history can contain a transfer from an earlier run.
+            if not is_own_input and (target := self._handoff_target(save_item)) is not None:
+                self._current_agent_name = target
 
         normalized = StreamIdNormalizer().normalize_message_dicts(to_store, seq_by_agent_run_id=self._normalize_seq)
         if normalized:
@@ -335,36 +333,49 @@ class AgencySession(SessionABC):
         return cast(TResponseInputItem, item)
 
     def _handoff_target(self, item: TResponseInputItem) -> str | None:
-        """Detect a completed handoff in a serialized output item.
-
-        The SDK writes ``{"assistant": "<name>"}`` JSON as the handoff tool's
-        function_call_output; the name is only trusted when it matches a known
-        agency agent so arbitrary tool outputs cannot flip attribution.
-        """
-        if item.get("type") != "function_call_output":
+        """Match SDK handoff calls and outputs, which can arrive in separate session writes."""
+        if item.get("type") not in ("function_call", "function_call_output"):
+            return None
+        call_id = item.get("call_id")
+        if not isinstance(call_id, str) or not call_id:
+            return None
+        expected = self._pending_handoffs.pop(call_id, None)
+        agency = self._agency_context.agency_instance if self._agency_context else None
+        if agency is None:
+            return None
+        agents: dict[str, Agent] = agency.agents
+        if item.get("type") == "function_call":
+            source = agents.get(self._current_agent_name)
+            name = item.get("name")
+            if source is not None and isinstance(name, str) and not item.get("namespace"):
+                target = _registered_handoff_target(source, name)
+                if target is not None:
+                    self._pending_handoffs[call_id] = target
+            return None
+        # Ordinary tools can return the same JSON as Handoff.get_transfer_message().
+        if expected is None or expected not in agents:
             return None
         output = item.get("output")
-        parsed: Any = None
         if isinstance(output, str):
             try:
-                parsed = json.loads(output)
+                output = json.loads(output)
             except ValueError:
                 return None
-        elif isinstance(output, dict):
-            parsed = output
-        if not isinstance(parsed, dict):
+        if not isinstance(output, dict) or output.get("assistant") != expected:
             return None
-        name = parsed.get("assistant")
-        if not isinstance(name, str) or not name.strip():
-            return None
-        name = name.strip()
-        agency_instance = getattr(self._agency_context, "agency_instance", None) if self._agency_context else None
-        agents = getattr(agency_instance, "agents", None)
-        # Without a roster to validate against (standalone agent use) there is no
-        # legitimate handoff target — never trust the raw tool output.
-        if not isinstance(agents, dict) or name not in agents:
-            return None
-        return name
+        self._pending_handoffs.clear()
+        return expected
+
+
+def _registered_handoff_target(agent: Agent, name: str) -> str | None:
+    # Like the SDK, prefer the last matching handoff when names collide.
+    for handoff in reversed(agent.handoffs):
+        if isinstance(handoff, SDKHandoff):
+            if handoff.tool_name == name and handoff.is_enabled is not False:
+                return handoff.agent_name
+        elif isinstance(handoff, SDKAgent) and SDKHandoff.default_tool_name(handoff) == name:
+            return handoff.name
+    return None
 
 
 def _replay_from_latest_compaction(items: list[TResponseInputItem]) -> list[TResponseInputItem]:
