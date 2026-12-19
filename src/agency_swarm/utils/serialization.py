@@ -29,23 +29,37 @@ def serialize(obj: Any, _visited: set[int] | None = None, string_output: bool = 
 
     if dataclasses.is_dataclass(obj):
         _visited.add(obj_id)
-        # Use __dict__ to preserve dynamically added attributes like agent and callerAgent
-        result = {k: serialize(v, _visited, string_output) for k, v in obj.__dict__.items() if not k.startswith("_")}
-        _visited.discard(obj_id)
-        return result
+        try:
+            # Use __dict__ to preserve dynamically added attributes like agent and callerAgent
+            return {k: serialize(v, _visited, string_output) for k, v in obj.__dict__.items() if not k.startswith("_")}
+        finally:
+            _visited.discard(obj_id)
     elif isinstance(obj, BaseModel):
-        return {k: serialize(v, _visited, string_output) for k, v in obj.model_dump().items()}
-    elif isinstance(obj, list | tuple):
-        return [serialize(item, _visited, string_output) for item in obj]
+        _visited.add(obj_id)
+        try:
+            return {k: serialize(v, _visited, string_output) for k, v in obj.model_dump().items()}
+        finally:
+            _visited.discard(obj_id)
+    elif isinstance(obj, list | tuple | set | frozenset):
+        _visited.add(obj_id)
+        try:
+            return [serialize(item, _visited, string_output) for item in obj]
+        finally:
+            _visited.discard(obj_id)
     elif isinstance(obj, dict):
-        return {k: serialize(v, _visited, string_output) for k, v in obj.items()}
+        _visited.add(obj_id)
+        try:
+            return {k: serialize(v, _visited, string_output) for k, v in obj.items()}
+        finally:
+            _visited.discard(obj_id)
     elif hasattr(obj, "__dict__") and not isinstance(obj, type):
         # Handle any object with __dict__ (regular dynamic objects)
         # This ensures circular reference tracking for all objects with attributes
         _visited.add(obj_id)
-        result = {k: serialize(v, _visited, string_output) for k, v in obj.__dict__.items() if not k.startswith("_")}
-        _visited.discard(obj_id)
-        return result
+        try:
+            return {k: serialize(v, _visited, string_output) for k, v in obj.__dict__.items() if not k.startswith("_")}
+        finally:
+            _visited.discard(obj_id)
     else:
         if string_output:
             return str(obj)
