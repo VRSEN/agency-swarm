@@ -20,6 +20,8 @@ from agency_swarm.tools.utils import (
 
 logger = logging.getLogger(__name__)
 
+_HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})
+
 
 def from_openai_schema(
     schema: dict[str, Any], function_name: str
@@ -61,11 +63,9 @@ def from_openapi_schema(
     headers = {k: v for k, v in (headers or {}).items() if v is not None}
     tools: list[FunctionTool] = []
 
-    for path, verbs in openapi["paths"].items():
-        for verb, verb_spec_ref in verbs.items():
-            verb_spec = jsonref.replace_refs(verb_spec_ref)
-
-            function_name = verb_spec.get("operationId")
+    for path, path_item in openapi["paths"].items():
+        for verb, verb_spec in _path_operations(path_item):
+            function_name = verb_spec["operationId"]
             description = verb_spec.get("description") or verb_spec.get("summary", "")
 
             req_body_schema = None
@@ -95,6 +95,25 @@ def from_openapi_schema(
             tools.append(tool)
 
     return tools
+
+
+def _path_operations(path_item: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """
+    Returns the operations of an OpenAPI path item, each with the path-level parameters merged in.
+
+    An operation parameter overrides a path-level one with the same ``name`` and ``in``.
+    """
+    shared = path_item.get("parameters", [])
+    operations: list[tuple[str, dict[str, Any]]] = []
+    for verb, operation_ref in path_item.items():
+        if verb not in _HTTP_METHODS:
+            continue
+        operation = jsonref.replace_refs(operation_ref)
+        own = operation.get("parameters", [])
+        overridden = {(param["name"], param.get("in")) for param in own}
+        inherited = [param for param in shared if (param["name"], param.get("in")) not in overridden]
+        operations.append((verb, {**operation, "parameters": [*inherited, *own]}))
+    return operations
 
 
 def _create_invoke_for_path(path, verb, openapi, tool_schema, function_name, headers=None, params=None, timeout=90):

@@ -73,6 +73,35 @@ class TestFromOpenapiSchema:
         with pytest.raises(ModelBehaviorError, match="Invalid JSON input in request body"):
             await tool.on_invoke_tool(None, json.dumps({"requestBody": {}}))
 
+    def test_path_level_parameters_apply_to_each_operation(self):
+        schema = {
+            "openapi": "3.1.0",
+            "servers": [{"url": "https://api.test.com"}],
+            "paths": {
+                "/users/{id}": {
+                    "summary": "A single user",
+                    "parameters": [
+                        {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}},
+                        {"name": "fields", "in": "query", "schema": {"type": "string"}},
+                    ],
+                    "get": {
+                        "operationId": "get_user",
+                        "parameters": [{"name": "fields", "in": "query", "schema": {"type": "integer"}}],
+                    },
+                    "delete": {"operationId": "delete_user"},
+                }
+            },
+        }
+
+        tools = ToolFactory.from_openapi_schema(schema, strict=False)
+
+        assert [tool.name for tool in tools] == ["get_user", "delete_user"]
+        get_params, delete_params = (tool.params_json_schema["properties"]["parameters"] for tool in tools)
+        assert get_params["required"] == ["id"]
+        assert get_params["properties"]["fields"]["type"] == "integer"
+        assert delete_params["required"] == ["id"]
+        assert delete_params["properties"]["fields"]["type"] == "string"
+
 
 class TestGetOpenapiSchema:
     def test_generates_schema_for_base_tools(self):
