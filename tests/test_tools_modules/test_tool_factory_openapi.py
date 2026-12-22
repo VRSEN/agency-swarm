@@ -1,11 +1,13 @@
 import json
 from copy import deepcopy
 
+import httpx2
 import pytest
 from agents import FunctionTool
 from agents.exceptions import ModelBehaviorError
 from pydantic import BaseModel
 
+from agency_swarm import Agent
 from agency_swarm.tools.base_tool import BaseTool
 from agency_swarm.tools.tool_factory import ToolFactory
 
@@ -101,6 +103,37 @@ class TestFromOpenapiSchema:
         assert get_params["properties"]["fields"]["type"] == "integer"
         assert delete_params["required"] == ["id"]
         assert delete_params["properties"]["fields"]["type"] == "string"
+
+    @pytest.mark.asyncio
+    async def test_schemas_folder_sends_path_level_parameter(self, tmp_path, monkeypatch):
+        spec = {
+            "openapi": "3.1.0",
+            "servers": [{"url": "https://api.test.com"}],
+            "components": {
+                "parameters": {"UserId": {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}}
+            },
+            "paths": {
+                "/users/{id}": {
+                    "parameters": [{"$ref": "#/components/parameters/UserId"}],
+                    "get": {"operationId": "get_user", "description": "Get a user"},
+                }
+            },
+        }
+        (tmp_path / "users.json").write_text(json.dumps(spec))
+        captured = {}
+
+        async def fake_request(self, method, url, **kwargs):
+            captured.update({"method": method, "url": url})
+            return httpx2.Response(200, json={"ok": True})
+
+        monkeypatch.setattr(httpx2.AsyncClient, "request", fake_request)
+
+        agent = Agent(name="test", instructions="test", schemas_folder=str(tmp_path))
+        tool = next(tool for tool in agent.tools if tool.name == "get_user")
+        result = await tool.on_invoke_tool(None, json.dumps({"parameters": {"id": "42"}}))
+
+        assert result == {"ok": True}
+        assert captured == {"method": "GET", "url": "https://api.test.com/users/42"}
 
 
 class TestGetOpenapiSchema:

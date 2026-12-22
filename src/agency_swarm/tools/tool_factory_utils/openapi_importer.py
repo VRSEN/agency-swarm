@@ -12,6 +12,7 @@ from agents.run_context import RunContextWrapper
 from pydantic import BaseModel, ValidationError
 
 from agency_swarm.tools.utils import (
+    OPENAPI_HTTP_METHODS,
     build_parameter_object_schema,
     build_tool_schema,
     generate_model_from_schema,
@@ -19,8 +20,6 @@ from agency_swarm.tools.utils import (
 )
 
 logger = logging.getLogger(__name__)
-
-_HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})
 
 
 def from_openai_schema(
@@ -106,8 +105,9 @@ def _path_operations(path_item: dict[str, Any]) -> list[tuple[str, dict[str, Any
     shared = path_item.get("parameters", [])
     operations: list[tuple[str, dict[str, Any]]] = []
     for verb, operation_ref in path_item.items():
-        if verb not in _HTTP_METHODS:
+        if verb not in OPENAPI_HTTP_METHODS:
             continue
+        # Without this, $ref request bodies stay lazy proxies that json.dumps rejects in generate_model_from_schema.
         operation = jsonref.replace_refs(operation_ref)
         own = operation.get("parameters", [])
         overridden = {(param["name"], param.get("in")) for param in own}
