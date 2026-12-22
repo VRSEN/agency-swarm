@@ -93,6 +93,14 @@ A `voice=` on any other agent is not used for that call. It is still worth setti
 
 If you want variety without picking voices by hand, build the agency with `randomize_agent_voices=True`. Every agent without an explicit voice gets a deterministic random pick from the provider's list, and the entry agent's pick becomes the voice for the call. Pass `voice_random_seed=` to keep the picks stable between runs.
 
+## Guardrails in voice calls
+
+<Warning>
+**Input guardrails do not run in voice calls.** The Agents SDK does not run input guardrails in realtime sessions, so a request that an agent's `input_guardrails` would reject in a text chat can still reach that agent, and its tools, during a call. Agency Swarm logs a warning for each agent that has them when you call `to_realtime()` or `run_realtime()`.
+</Warning>
+
+Output guardrails and tool input guardrails (`tool_input_guardrails` on a function tool) still run. If a check must also hold in voice calls, move it into a tool input guardrail or into the tool itself.
+
 ## Add handoffs (optional)
 
 Handoffs work exactly as they do in text mode. Register your flows once and they will carry over to voice sessions.
