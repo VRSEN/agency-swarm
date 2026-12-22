@@ -28,6 +28,7 @@ URL_FETCH_TIMEOUT_SECONDS = 20.0
 MAX_INLINE_PDF_BYTES = 10 * 1024 * 1024
 MAX_FETCH_REDIRECTS = 5
 REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
+OPENAPI_HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace", "query"})
 
 
 def _build_data_url_from_bytes(data: bytes, mime_type: str) -> str:
@@ -411,8 +412,9 @@ def validate_openapi_spec(spec: str):
         if not isinstance(path_item, dict):
             raise ValueError(f"Path item for '{path}' must be a dictionary.")
 
-        for operation in path_item.values():
-            # Basic validation for each operation
+        for method, operation in path_item.items():
+            if method not in OPENAPI_HTTP_METHODS:
+                continue
             if "operationId" not in operation:
                 raise ValueError("Each operation must contain an 'operationId'.")
             if "description" not in operation:
