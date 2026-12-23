@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from agents import GuardrailFunctionOutput, RunHooks, TResponseInputItem, function_tool, output_guardrail
+from agents import GuardrailFunctionOutput, RunConfig, RunHooks, TResponseInputItem, function_tool, output_guardrail
 from agents.items import ModelResponse, TResponseOutputItem, TResponseStreamEvent
 from agents.models.interface import Model
 from agents.usage import Usage
@@ -417,6 +417,20 @@ async def test_streaming_guardrail_retry_after_handoff_attributes_retried_messag
     assert retried[0]["agent"] == "AgentA"
 
 
+@pytest.mark.asyncio
+async def test_guardrail_retry_input_after_handoff_is_stored_under_starting_agent() -> None:
+    """The SDK saves retry input before ``on_agent_start``; it must not land under the previous handoff agent."""
+    agency, agent_a = _build_handoff_guardrail_agency()
+    await agent_a.get_response(
+        "hi",
+        sender_name="CallerAgent",
+        agency_context=agency.get_agent_context("AgentA"),
+        run_config_override=RunConfig(session_input_callback=lambda history, new: [*history, *new, _user_item("note")]),
+    )
+    notes = [m for m in agency.thread_manager.get_all_messages() if m.get("content") == "note"]
+    assert [m["agent"] for m in notes] == ["AgentA", "AgentA"]
+
+
 async def _run_agency(
     agency: Agency, message: str | list[TResponseInputItem], *, stream: bool, hooks_override: RunHooks | None = None
 ) -> None:
@@ -436,26 +450,15 @@ def _return_assistant_json() -> str:
 @pytest.mark.parametrize("stream", [False, True])
 async def test_regular_tool_assistant_json_keeps_attribution_while_real_handoff_switches(stream: bool) -> None:
     """Regular tool returning {"assistant": "AgentB"} stays under AgentA; a real handoff switches to AgentB."""
-    agent_a = Agent(
-        name="AgentA",
-        instructions="a",
-        tools=[_return_assistant_json],
-        model=_ScriptedHandoffModel([("tool", "_return_assistant_json"), ("text", "Reply from A")]),
-    )
-    agent_b = Agent(name="AgentB", instructions="b", model=DeterministicModel())
+    steps = [("tool", "_return_assistant_json"), ("handoff", "transfer_to_AgentB")]
+    agent_a = Agent(name="AgentA", instructions="a", tools=[_return_assistant_json], model=_ScriptedHandoffModel(steps))
+    agent_b = Agent(name="AgentB", instructions="b", model=_ScriptedHandoffModel([("text", "Reply from B")]))
     agency = Agency(agent_a, agent_b, communication_flows=[(agent_a, agent_b, Handoff)])
-    await _run_agency(agency, "check tool", stream=stream)
-    reply_a = [m for m in agency.thread_manager.get_all_messages() if "Reply from A" in str(m.get("content", ""))]
-    assert len(reply_a) == 1 and reply_a[0]["agent"] == "AgentA"
-
-    handoff_a = Agent(name="AgentA", instructions="a", model=_ScriptedHandoffModel([("handoff", "transfer_to_AgentB")]))
-    handoff_b = Agent(name="AgentB", instructions="b", model=_ScriptedHandoffModel([("text", "Reply from B")]))
-    handoff_agency = Agency(handoff_a, handoff_b, communication_flows=[(handoff_a, handoff_b, Handoff)])
-    await _run_agency(handoff_agency, "transfer", stream=stream)
-    handoff_msgs = handoff_agency.thread_manager.get_all_messages()
-    tool_msgs = [m for m in handoff_msgs if m.get("type") in {"function_call", "function_call_output"}]
-    reply_b = [m for m in handoff_msgs if "Reply from B" in str(m.get("content", ""))]
-    assert tool_msgs and all(m["agent"] == "AgentA" for m in tool_msgs)
+    await _run_agency(agency, "check tool, then transfer", stream=stream)
+    messages = agency.thread_manager.get_all_messages()
+    tool_msgs = [m for m in messages if m.get("type") in {"function_call", "function_call_output"}]
+    assert [m["agent"] for m in tool_msgs] == ["AgentA"] * 4
+    reply_b = [m for m in messages if "Reply from B" in str(m.get("content", ""))]
     assert len(reply_b) == 1 and reply_b[0]["agent"] == "AgentB"
 
 

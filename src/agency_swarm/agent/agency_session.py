@@ -182,7 +182,12 @@ class AgencySession(SessionABC):
         return self._agent_run_id
 
     def wrap_hooks(self, hooks: RunHooks | None) -> RunHooks:
-        """Compose this session's active-agent hook ahead of any caller ``RunHooks``."""
+        """Start a Runner attempt: compose the active-agent hook ahead of any caller ``RunHooks``.
+
+        The SDK can save an attempt's input before ``on_agent_start`` fires, so tracking
+        returns to the starting agent here; a retry must not inherit the last handoff target.
+        """
+        self._current_agent_name = self._agent.name
         tracker = _ActiveAgentHooks(self)
         if hooks is None:
             return tracker
