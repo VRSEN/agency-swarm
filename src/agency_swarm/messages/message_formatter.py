@@ -323,23 +323,24 @@ class MessageFormatter:
                 break
         if last_assistant_idx is None:
             return history
-        # Remove 'tool_calls' from all assistant messages except the last one
+        # Remove 'tool_calls' from all assistant messages except the last one, and drop the
+        # 'tool' messages that answered them. A result belongs to the call batch just before
+        # it, so a call id that a later batch reuses does not keep an older result alive.
         sanitized = []
-        removed_call_ids: set[str] = set()
+        open_call_ids: set[str] = set()
         for idx, msg in enumerate(history):
-            if msg.get("role") == "assistant" and "tool_calls" in msg and idx != last_assistant_idx:
-                msg = dict(msg)
-                removed_call_ids.update(_tool_call_ids(msg.pop("tool_calls", None)))
+            role = msg.get("role")
+            if role == "assistant":
+                if "tool_calls" in msg and idx != last_assistant_idx:
+                    msg = dict(msg)
+                    msg.pop("tool_calls", None)
+                    open_call_ids = set()
+                else:
+                    open_call_ids = _tool_call_ids(msg.get("tool_calls"))
+            elif role == "tool" and msg.get("tool_call_id") not in open_call_ids:
+                continue
             sanitized.append(msg)
-        if not removed_call_ids:
-            return sanitized
-        # A call id the remaining history still makes (a reused id) keeps its result
-        kept_call_ids: set[str] = set()
-        for msg in sanitized:
-            if msg.get("role") == "assistant":
-                kept_call_ids.update(_tool_call_ids(msg.get("tool_calls")))
-        dropped = removed_call_ids - kept_call_ids
-        return [msg for msg in sanitized if not (msg.get("role") == "tool" and msg.get("tool_call_id") in dropped)]
+        return sanitized
 
     @staticmethod
     def ensure_tool_calls_content_safety(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
