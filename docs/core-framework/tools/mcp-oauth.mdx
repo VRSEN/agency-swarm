@@ -205,7 +205,7 @@ Use this when you are running locally (developer machine) and can open a browser
 </ParamField>
 
 <ParamField param="max_list_pages" type="int">
-  Maximum number of pages `list_tools()` and `list_prompts()` fetch from a server that paginates its lists. When omitted, the Agents SDK default applies.
+  Maximum number of pages that `list_tools()` and `list_prompts()` each fetch from a server that paginates its lists. Must be a positive integer. If more pages remain at the limit, the call raises `UserError` instead of returning a partial list. When omitted, there is no page limit.
 </ParamField>
 
 ### Token storage and isolation
