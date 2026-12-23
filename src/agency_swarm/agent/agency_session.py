@@ -12,8 +12,8 @@ linear per-conversation contract onto Agency Swarm's semantics:
   thread for user runs, the bidirectional pair thread for agent-to-agent).
 - Stored items carry agency metadata (agent, callerAgent, run ids, protocol).
   ``get_items`` strips it and applies the model-facing sanitizers, while
-  ``add_items`` enriches items before they are stored, tracking handoffs so
-  items generated after a transfer are attributed to the target agent.
+  ``add_items`` enriches items under the active agent tracked via the SDK's
+  ``RunHooks.on_agent_start`` callback (attached through ``wrap_hooks``).
 - ``persist_items`` reconciles against this session's own new-input counter
   (bounded, sequence-based — never a store scan): input persisted at
   construction is skipped when the SDK re-passes its normalized copies.
@@ -28,10 +28,12 @@ from collections import Counter
 from collections.abc import Awaitable
 from typing import TYPE_CHECKING, Any, cast
 
-from agents import TResponseInputItem
+from agents import Agent as SDKAgent, RunHooks, TResponseInputItem
+from agents.lifecycle import AgentHookContext
 from agents.memory import SessionABC, SessionInputCallback
 from agents.sandbox.capabilities.compaction import Compaction
 
+from agency_swarm.hooks import CompositeRunHooks
 from agency_swarm.messages import MessageFilter, MessageFormatter
 from agency_swarm.messages.response_input_sanitizer import sanitize_store_false_responses_input
 from agency_swarm.streaming.id_normalizer import StreamIdNormalizer
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
 
     from agency_swarm.agent.context_types import AgencyContext
     from agency_swarm.agent.core import Agent
+    from agency_swarm.context import MasterContext
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +87,16 @@ def _canonical_fingerprint(item: Any) -> str | None:
         return _item_fingerprint(stripped)
     body = stripped if stripped.get("type") is not None else {**stripped, "type": "message"}
     return _item_fingerprint(body)
+
+
+class _ActiveAgentHooks(RunHooks):
+    """``agents.RunHooks`` tracker that keeps ``AgencySession`` aligned with the active agent."""
+
+    def __init__(self, session: AgencySession) -> None:
+        self._session = session
+
+    async def on_agent_start(self, context: AgentHookContext[MasterContext], agent: SDKAgent) -> None:
+        self._session._current_agent_name = agent.name
 
 
 class AgencySession(SessionABC):
@@ -168,9 +181,17 @@ class AgencySession(SessionABC):
         """Run identifier stamped onto items persisted by this session."""
         return self._agent_run_id
 
-    def reset_current_agent(self) -> None:
-        """Reset attribution to the starting agent before a guardrail retry."""
+    def wrap_hooks(self, hooks: RunHooks | None) -> RunHooks:
+        """Start a Runner attempt: compose the active-agent hook ahead of any caller ``RunHooks``.
+
+        The SDK can save an attempt's input before ``on_agent_start`` fires, so tracking
+        returns to the starting agent here; a retry must not inherit the last handoff target.
+        """
         self._current_agent_name = self._agent.name
+        tracker = _ActiveAgentHooks(self)
+        if hooks is None:
+            return tracker
+        return CompositeRunHooks([tracker, hooks])
 
     @property
     def model_new_items(self) -> list[TResponseInputItem]:
@@ -272,9 +293,6 @@ class AgencySession(SessionABC):
             if citations:
                 enriched["citations"] = citations  # type: ignore[typeddict-unknown-key]
             to_store.append(enriched)
-            handoff_target = self._handoff_target(save_item)
-            if handoff_target is not None:
-                self._current_agent_name = handoff_target
 
         normalized = StreamIdNormalizer().normalize_message_dicts(to_store, seq_by_agent_run_id=self._normalize_seq)
         if normalized:
@@ -333,38 +351,6 @@ class AgencySession(SessionABC):
     def _untag(item: dict[str, Any]) -> TResponseInputItem:
         item.pop(_HISTORY_TAG, None)
         return cast(TResponseInputItem, item)
-
-    def _handoff_target(self, item: TResponseInputItem) -> str | None:
-        """Detect a completed handoff in a serialized output item.
-
-        The SDK writes ``{"assistant": "<name>"}`` JSON as the handoff tool's
-        function_call_output; the name is only trusted when it matches a known
-        agency agent so arbitrary tool outputs cannot flip attribution.
-        """
-        if item.get("type") != "function_call_output":
-            return None
-        output = item.get("output")
-        parsed: Any = None
-        if isinstance(output, str):
-            try:
-                parsed = json.loads(output)
-            except ValueError:
-                return None
-        elif isinstance(output, dict):
-            parsed = output
-        if not isinstance(parsed, dict):
-            return None
-        name = parsed.get("assistant")
-        if not isinstance(name, str) or not name.strip():
-            return None
-        name = name.strip()
-        agency_instance = getattr(self._agency_context, "agency_instance", None) if self._agency_context else None
-        agents = getattr(agency_instance, "agents", None)
-        # Without a roster to validate against (standalone agent use) there is no
-        # legitimate handoff target — never trust the raw tool output.
-        if not isinstance(agents, dict) or name not in agents:
-            return None
-        return name
 
 
 def _replay_from_latest_compaction(items: list[TResponseInputItem]) -> list[TResponseInputItem]:

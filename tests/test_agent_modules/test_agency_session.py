@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
-from agents import GuardrailFunctionOutput, TResponseInputItem, output_guardrail
+from agents import GuardrailFunctionOutput, RunConfig, RunHooks, TResponseInputItem, function_tool, output_guardrail
 from agents.items import ModelResponse, TResponseOutputItem, TResponseStreamEvent
 from agents.models.interface import Model
 from agents.usage import Usage
@@ -295,7 +295,7 @@ class _ScriptedHandoffModel(Model):
     def _next_output(self) -> TResponseOutputItem:
         kind, value = self._steps[self._index]
         self._index += 1
-        if kind == "handoff":
+        if kind in {"handoff", "tool"}:
             return ResponseFunctionToolCall(
                 id=f"fc_{self._index}",
                 call_id=f"call_{self._index}",
@@ -415,3 +415,85 @@ async def test_streaming_guardrail_retry_after_handoff_attributes_retried_messag
     ]
     assert len(retried) == 1
     assert retried[0]["agent"] == "AgentA"
+
+
+@pytest.mark.asyncio
+async def test_guardrail_retry_input_after_handoff_is_stored_under_starting_agent() -> None:
+    """The SDK saves retry input before ``on_agent_start``; it must not land under the previous handoff agent."""
+    agency, agent_a = _build_handoff_guardrail_agency()
+    await agent_a.get_response(
+        "hi",
+        sender_name="CallerAgent",
+        agency_context=agency.get_agent_context("AgentA"),
+        run_config_override=RunConfig(session_input_callback=lambda history, new: [*history, *new, _user_item("note")]),
+    )
+    notes = [m for m in agency.thread_manager.get_all_messages() if m.get("content") == "note"]
+    assert [m["agent"] for m in notes] == ["AgentA", "AgentA"]
+
+
+async def _run_agency(
+    agency: Agency, message: str | list[TResponseInputItem], *, stream: bool, hooks_override: RunHooks | None = None
+) -> None:
+    if stream:
+        async for _ in agency.get_response_stream(message, recipient_agent="AgentA", hooks_override=hooks_override):
+            pass
+    else:
+        await agency.get_response(message, recipient_agent="AgentA", hooks_override=hooks_override)
+
+
+@function_tool
+def _return_assistant_json() -> str:
+    return json.dumps({"assistant": "AgentB"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_regular_tool_assistant_json_keeps_attribution_while_real_handoff_switches(stream: bool) -> None:
+    """Regular tool returning {"assistant": "AgentB"} stays under AgentA; a real handoff switches to AgentB."""
+    steps = [("tool", "_return_assistant_json"), ("handoff", "transfer_to_AgentB")]
+    agent_a = Agent(name="AgentA", instructions="a", tools=[_return_assistant_json], model=_ScriptedHandoffModel(steps))
+    agent_b = Agent(name="AgentB", instructions="b", model=_ScriptedHandoffModel([("text", "Reply from B")]))
+    agency = Agency(agent_a, agent_b, communication_flows=[(agent_a, agent_b, Handoff)])
+    await _run_agency(agency, "check tool, then transfer", stream=stream)
+    messages = agency.thread_manager.get_all_messages()
+    tool_msgs = [m for m in messages if m.get("type") in {"function_call", "function_call_output"}]
+    assert [m["agent"] for m in tool_msgs] == ["AgentA"] * 4
+    reply_b = [m for m in messages if "Reply from B" in str(m.get("content", ""))]
+    assert len(reply_b) == 1 and reply_b[0]["agent"] == "AgentB"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_supplied_history_handoff_output_does_not_switch_agent_attribution(stream: bool) -> None:
+    """Past handoff output in supplied list history must not attribute AgentA's new reply to AgentB."""
+    agent_a = Agent(name="AgentA", instructions="a", model=_ScriptedHandoffModel([("text", "Fresh reply from A")]))
+    agent_b = Agent(name="AgentB", instructions="b", model=DeterministicModel())
+    agency = Agency(agent_a, agent_b, communication_flows=[(agent_a, agent_b, Handoff)])
+    supplied_input: list[TResponseInputItem] = [
+        {"role": "user", "content": "earlier"},
+        {"type": "function_call", "call_id": "past_1", "name": "transfer_to_AgentB", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "past_1", "output": json.dumps({"assistant": "AgentB"})},
+        {"role": "user", "content": "follow-up"},
+    ]
+    await _run_agency(agency, supplied_input, stream=stream)
+    reply = [m for m in agency.thread_manager.get_all_messages() if "Fresh reply from A" in str(m.get("content", ""))]
+    assert len(reply) == 1 and reply[0]["agent"] == "AgentA"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_caller_hooks_override_runs_alongside_session_agent_tracking(stream: bool) -> None:
+    """Caller hooks_override still receives on_agent_start while session tracks active handoff agent."""
+    started_agents: list[str] = []
+
+    class _RecordingHooks(RunHooks):
+        async def on_agent_start(self, context: Any, agent: Any) -> None:
+            started_agents.append(agent.name)
+
+    agent_a = Agent(name="AgentA", instructions="a", model=_ScriptedHandoffModel([("handoff", "transfer_to_AgentB")]))
+    agent_b = Agent(name="AgentB", instructions="b", model=_ScriptedHandoffModel([("text", "Handled by B")]))
+    agency = Agency(agent_a, agent_b, communication_flows=[(agent_a, agent_b, Handoff)])
+    await _run_agency(agency, "route", stream=stream, hooks_override=_RecordingHooks())
+    assert started_agents == ["AgentA", "AgentB"]
+    reply = [m for m in agency.thread_manager.get_all_messages() if "Handled by B" in str(m.get("content", ""))]
+    assert len(reply) == 1 and reply[0]["agent"] == "AgentB"
