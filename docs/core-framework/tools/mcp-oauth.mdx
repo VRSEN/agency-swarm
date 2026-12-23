@@ -204,6 +204,10 @@ Use this when you are running locally (developer machine) and can open a browser
   Custom async handler to receive the OAuth callback. Returns an `AuthorizationCodeResult` from `mcp.shared.auth` with `code`, `state`, and `iss` fields. By default, starts a local HTTP server (or prompts for manual paste) to capture the redirect. In FastAPI deployments you typically do **not** set this—`run_fastapi` wires callback handling through `/auth/callback`.
 </ParamField>
 
+<ParamField param="max_list_pages" type="int">
+  Maximum number of pages that `list_tools()` and `list_prompts()` each fetch from a server that paginates its lists. Must be a positive integer. If more pages remain at the limit, the call raises `UserError` instead of returning a partial list. When omitted, there is no page limit.
+</ParamField>
+
 ### Token storage and isolation
 
 Tokens default to `~/.agency-swarm/mcp-tokens/{user}/{server-client}/`. Set `AGENCY_SWARM_MCP_CACHE_DIR` for a global override or pass `cache_dir` per server.
