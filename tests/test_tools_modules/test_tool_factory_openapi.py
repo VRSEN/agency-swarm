@@ -1,6 +1,8 @@
 import json
 from copy import deepcopy
+from unittest.mock import patch
 
+import httpx2
 import pytest
 from agents import FunctionTool
 from agents.exceptions import ModelBehaviorError
@@ -11,6 +13,56 @@ from agency_swarm.tools.tool_factory import ToolFactory
 
 
 class TestFromOpenapiSchema:
+    @pytest.mark.asyncio
+    async def test_preserves_openapi_parameter_names_after_validation(self) -> None:
+        operation = {
+            "operationId": "list_tickets",
+            "parameters": [
+                {"name": "team-id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                {"name": "page-size", "in": "query", "schema": {"type": "integer"}},
+            ],
+        }
+        schema = {
+            "openapi": "3.1.0",
+            "servers": [{"url": "https://api.test.com"}],
+            "paths": {"/teams/{team-id}/tickets": {"get": operation}},
+        }
+        (tool,) = ToolFactory.from_openapi_schema(schema)
+
+        with patch.object(httpx2.AsyncClient, "request", return_value=httpx2.Response(200, json=[])) as request:
+            await tool.on_invoke_tool(None, json.dumps({"parameters": {"team-id": 7, "page-size": "20"}}))
+
+        assert request.await_args.args == ("GET", "https://api.test.com/teams/7/tickets")
+        assert request.await_args.kwargs["params"] == {"page-size": 20}
+
+    @pytest.mark.asyncio
+    async def test_patch_sends_only_supplied_body_fields_including_explicit_null(self) -> None:
+        body = {
+            "type": "object",
+            "properties": {
+                "display-name": {"type": "string"},
+                "assignee": {"type": ["string", "null"]},
+                "priority": {"type": "integer", "default": 1},
+                "description": {"type": "string"},
+            },
+        }
+        operation = {
+            "operationId": "update_ticket",
+            "requestBody": {"required": True, "content": {"application/json": {"schema": body}}},
+        }
+        schema = {
+            "openapi": "3.1.0",
+            "servers": [{"url": "https://api.test.com"}],
+            "paths": {"/ticket": {"patch": operation}},
+        }
+        (tool,) = ToolFactory.from_openapi_schema(schema, strict=False)
+        changes = {"display-name": "New title", "assignee": None}
+
+        with patch.object(httpx2.AsyncClient, "request", return_value=httpx2.Response(200, json={})) as request:
+            await tool.on_invoke_tool(None, json.dumps({"parameters": {}, "requestBody": changes}))
+
+        assert request.await_args.kwargs["json"] == changes
+
     def test_converts_simple_openapi_schema(self):
         schema = {
             "openapi": "3.1.0",
