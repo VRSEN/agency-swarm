@@ -197,7 +197,6 @@ class TestFastAPIFileProcessing:
         expected_phrase = "first txt secret phrase"
         file_name = "test_file.txt"
         file_url = f"{file_server_base_url}/test-txt.txt"
-        headers = {}
 
         # OpenAI file availability can be eventually consistent even after upload reports "processed".
         # Mirror other tests' stabilization: retry by re-asking using the returned file_id (no re-upload).
@@ -215,7 +214,7 @@ class TestFastAPIFileProcessing:
                     assert file_id is not None
                     payload = {"message": message, "file_ids": [file_id]}
 
-                response = await client.post(url, json=payload, headers=headers)
+                response = await client.post(url, json=payload)
 
                 assert response.status_code == 200
                 response_data = response.json()
@@ -253,10 +252,9 @@ class TestFastAPIFileProcessing:
             "message": "Please read the content of the uploaded file and tell me what secret phrase you find.",
             "file_urls": {"local-file.txt": str(file_path)},
         }
-        headers = {}
 
         async with self.get_http_client(timeout_seconds=120) as client:
-            response = await client.post(url, json=payload, headers=headers)
+            response = await client.post(url, json=payload)
 
         assert response.status_code == 200
         response_data = response.json()
@@ -288,7 +286,7 @@ class TestFastAPIFileProcessing:
         }
 
         async with self.get_http_client(timeout_seconds=120) as client:
-            follow_up_response = await client.post(url, json=follow_up_payload, headers=headers)
+            follow_up_response = await client.post(url, json=follow_up_payload)
 
         assert follow_up_response.status_code == 200
         follow_up_data = follow_up_response.json()
@@ -367,10 +365,9 @@ class TestFastAPIFileProcessing:
             ),
             "file_urls": {"webpage.html": f"{file_server_base_url}/test-html.html"},
         }
-        headers = {}
 
         async with self.get_http_client(timeout_seconds=120) as client:
-            response = await client.post(url, json=payload, headers=headers)
+            response = await client.post(url, json=payload)
 
         assert response.status_code == 200
         response_data = response.json()
@@ -395,10 +392,9 @@ class TestFastAPIFileProcessing:
                 "pdf_file": f"{file_server_base_url}/test-pdf-2.pdf",
             },
         }
-        headers = {}
 
         async with self.get_http_client(timeout_seconds=120) as client:
-            response = await client.post(url, json=payload, headers=headers)
+            response = await client.post(url, json=payload)
 
         assert response.status_code == 200
         response_data = response.json()
@@ -416,7 +412,6 @@ class TestFastAPIFileProcessing:
             "message": "Please read the text file and describe its content in detail.",
             "file_urls": {"stream_test.txt": f"{file_server_base_url}/test-txt.txt"},
         }
-        headers = {}
         expected_phrase = "first txt secret phrase"
         max_attempts = 3
         retry_delay_seconds = 2
@@ -425,7 +420,7 @@ class TestFastAPIFileProcessing:
         async with self.get_http_client(timeout_seconds=120) as client:
             for attempt in range(max_attempts):
                 collected_data = []
-                async with client.stream("POST", url, json=payload, headers=headers) as response:
+                async with client.stream("POST", url, json=payload) as response:
                     assert response.status_code == 200
                     async for line in response.aiter_lines():
                         if line.strip():
@@ -457,10 +452,9 @@ class TestFastAPIFileProcessing:
             "message": "Please process this file.",
             "file_urls": {"nonexistent.txt": f"{file_server_base_url}/nonexistent-file.txt"},
         }
-        headers = {}
 
         async with self.get_http_client(timeout_seconds=60) as client:
-            response = await client.post(url, json=payload, headers=headers)
+            response = await client.post(url, json=payload)
 
         # The request should still return 200, but the response should indicate file issues
         assert response.status_code == 200
@@ -476,13 +470,12 @@ class TestFastAPIFileProcessing:
             "message": "Please process this file.",
             "file_urls": {"nonexistent.txt": f"{file_server_base_url}/nonexistent-file.txt"},
         }
-        headers = {}
 
         collected_data = []
         error_found = False
 
         async with self.get_http_client(timeout_seconds=60) as client:
-            async with client.stream("POST", url, json=payload, headers=headers) as response:
+            async with client.stream("POST", url, json=payload) as response:
                 assert response.status_code == 200
                 async for line in response.aiter_lines():
                     if line.strip():

@@ -53,6 +53,34 @@ def _assert_sanitized_history(messages: list[dict[str, Any]]) -> None:
         )
 
 
+async def _collect_stream_items(agency: Agency, message: str) -> list[tuple[str, str, str | None]]:
+    """Run one streamed turn and return its items as (type, agent, tool_name), without reasoning items."""
+    stream_items: list[tuple[str, str, str | None]] = []
+    async for event in agency.get_response_stream(message=message):
+        if hasattr(event, "item") and event.item is not None:
+            item = event.item
+            evt_type = getattr(item, "type", None)
+            if evt_type == "reasoning_item":
+                continue
+            agent_name = getattr(event, "agent", None)
+            tool_name = None
+            if evt_type == "tool_call_item":
+                raw = getattr(item, "raw_item", None)
+                tool_name = getattr(raw, "name", None)
+            if isinstance(evt_type, str) and isinstance(agent_name, str):
+                stream_items.append((evt_type, agent_name, tool_name))
+    return stream_items
+
+
+def _comparable_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the saved tool calls, tool outputs and assistant messages."""
+    return [
+        m
+        for m in messages
+        if m.get("type") in {"function_call", "function_call_output"} or m.get("role") == "assistant"
+    ]
+
+
 def _strip_optional_initial_message_output(
     flow: list[tuple[str, str, str | None]],
     agent_name: str,
@@ -235,31 +263,10 @@ async def test_full_streaming_flow_hardcoded_sequence(
     before = len(agency.thread_manager.get_all_messages())
 
     # Collect stream as (type, agent, tool_name)
-    stream_items: list[tuple[str, str, str | None]] = []
-    async for event in agency.get_response_stream(message=user_message):
-        if hasattr(event, "item") and event.item is not None:
-            item = event.item
-            evt_type = getattr(item, "type", None)
-            if evt_type == "reasoning_item":
-                continue
-            agent_name = getattr(event, "agent", None)
-            tool_name = None
-            if evt_type == "tool_call_item":
-                raw = getattr(item, "raw_item", None)
-                tool_name = getattr(raw, "name", None)
-            if isinstance(evt_type, str) and isinstance(agent_name, str):
-                stream_items.append((evt_type, agent_name, tool_name))
+    stream_items = await _collect_stream_items(agency, user_message)
 
     all_messages = agency.thread_manager.get_all_messages()
     new_messages = all_messages[before:]
-
-    # Map saved messages to same triple format
-    comparable: list[dict[str, Any]] = []
-    for m in new_messages:
-        t = m.get("type")
-        role = m.get("role")
-        if t in {"function_call", "function_call_output"} or role == "assistant":
-            comparable.append(m)
 
     expected_without_main_message = _strip_optional_initial_message_output(expected_flow, "MainAgent")
     assert stream_items in (expected_flow, expected_without_main_message), (
@@ -269,7 +276,7 @@ async def test_full_streaming_flow_hardcoded_sequence(
         f" exp_without_initial_message={expected_without_main_message}"
     )
 
-    _assert_sanitized_history(comparable)
+    _assert_sanitized_history(_comparable_messages(new_messages))
     _assert_tool_call_recorded(new_messages, "MainAgent", "get_market_data", context="default streaming workflow")
     _assert_tool_call_recorded(new_messages, "MainAgent", "send_message", context="default streaming workflow")
     _assert_tool_call_recorded(new_messages, "SubAgent", "analyze_risk", context="default streaming workflow")
@@ -330,20 +337,7 @@ async def test_multiple_sequential_subagent_calls() -> None:
     before = len(agency.thread_manager.get_all_messages())
 
     # Collect stream events
-    stream_items: list[tuple[str, str, str | None]] = []
-    async for event in agency.get_response_stream(message="Execute multiple tasks."):
-        if hasattr(event, "item") and event.item is not None:
-            item = event.item
-            evt_type = getattr(item, "type", None)
-            if evt_type == "reasoning_item":
-                continue
-            agent_name = getattr(event, "agent", None)
-            tool_name = None
-            if evt_type == "tool_call_item":
-                raw = getattr(item, "raw_item", None)
-                tool_name = getattr(raw, "name", None)
-            if isinstance(evt_type, str) and isinstance(agent_name, str):
-                stream_items.append((evt_type, agent_name, tool_name))
+    stream_items = await _collect_stream_items(agency, "Execute multiple tasks.")
 
     # Verify stream matches expected (allow optional initial message_output from reasoning models)
     normalized = _normalize_optional_agent_message_outputs(stream_items, "Coordinator")
@@ -355,14 +349,7 @@ async def test_multiple_sequential_subagent_calls() -> None:
     all_messages = agency.thread_manager.get_all_messages()
     new_messages = all_messages[before:]
 
-    comparable: list[dict[str, Any]] = []
-    for m in new_messages:
-        t = m.get("type")
-        role = m.get("role")
-        if t in {"function_call", "function_call_output"} or role == "assistant":
-            comparable.append(m)
-
-    _assert_sanitized_history(comparable)
+    _assert_sanitized_history(_comparable_messages(new_messages))
 
 
 # Expected flow for nested delegation (A->B->C) based on actual execution
@@ -429,20 +416,7 @@ async def test_nested_delegation_streaming() -> None:
     before = len(agency.thread_manager.get_all_messages())
 
     # Collect stream events
-    stream_items: list[tuple[str, str, str | None]] = []
-    async for event in agency.get_response_stream(message="Start nested delegation."):
-        if hasattr(event, "item") and event.item is not None:
-            item = event.item
-            evt_type = getattr(item, "type", None)
-            if evt_type == "reasoning_item":
-                continue
-            agent_name = getattr(event, "agent", None)
-            tool_name = None
-            if evt_type == "tool_call_item":
-                raw = getattr(item, "raw_item", None)
-                tool_name = getattr(raw, "name", None)
-            if isinstance(evt_type, str) and isinstance(agent_name, str):
-                stream_items.append((evt_type, agent_name, tool_name))
+    stream_items = await _collect_stream_items(agency, "Start nested delegation.")
 
     # Verify stream contains the required sequence in order and AgentC performs analyze_risk
     required_seq = [
@@ -468,14 +442,7 @@ async def test_nested_delegation_streaming() -> None:
     all_messages = agency.thread_manager.get_all_messages()
     new_messages = all_messages[before:]
 
-    comparable: list[dict[str, Any]] = []
-    for m in new_messages:
-        t = m.get("type")
-        role = m.get("role")
-        if t in {"function_call", "function_call_output"} or role == "assistant":
-            comparable.append(m)
-
-    _assert_sanitized_history(comparable)
+    _assert_sanitized_history(_comparable_messages(new_messages))
 
     # Verify stream contains the required sequence in order (for saved messages verification)
     required_seq = [
@@ -566,20 +533,7 @@ async def test_parallel_subagent_calls() -> None:
     before = len(agency.thread_manager.get_all_messages())
 
     # Collect stream events
-    stream_items: list[tuple[str, str, str | None]] = []
-    async for event in agency.get_response_stream(message="Coordinate parallel work."):
-        if hasattr(event, "item") and event.item is not None:
-            item = event.item
-            evt_type = getattr(item, "type", None)
-            if evt_type == "reasoning_item":
-                continue
-            agent_name = getattr(event, "agent", None)
-            tool_name = None
-            if evt_type == "tool_call_item":
-                raw = getattr(item, "raw_item", None)
-                tool_name = getattr(raw, "name", None)
-            if isinstance(evt_type, str) and isinstance(agent_name, str):
-                stream_items.append((evt_type, agent_name, tool_name))
+    stream_items = await _collect_stream_items(agency, "Coordinate parallel work.")
 
     # Verify stream matches expected (allow optional initial message_output from reasoning models)
     normalized = _normalize_optional_agent_message_outputs(stream_items, "Orchestrator")
@@ -599,13 +553,6 @@ async def test_parallel_subagent_calls() -> None:
     all_messages = agency.thread_manager.get_all_messages()
     new_messages = all_messages[before:]
 
-    comparable: list[dict[str, Any]] = []
-    for m in new_messages:
-        t = m.get("type")
-        role = m.get("role")
-        if t in {"function_call", "function_call_output"} or role == "assistant":
-            comparable.append(m)
-
     _assert_tool_call_recorded(new_messages, "ProcessorA", "process_data", context="parallel workflow")
     _assert_tool_call_recorded(new_messages, "ProcessorB", "validate_result", context="parallel workflow")
-    _assert_sanitized_history(comparable)
+    _assert_sanitized_history(_comparable_messages(new_messages))

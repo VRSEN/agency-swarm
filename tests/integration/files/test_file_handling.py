@@ -217,6 +217,19 @@ async def _setup_file_search_agent(real_openai_client: AsyncOpenAI, tmp_path: Pa
     return file_search_agent, folder_path, tmp_file_path, test_txt_path
 
 
+def _file_search_agent_kwargs(name: str, files_dir: Path) -> dict[str, object]:
+    """Settings for an agent that answers with one FileSearch call over files_dir."""
+    return {
+        "name": name,
+        "instructions": "Use FileSearch to answer from documents.",
+        "files_folder": str(files_dir),
+        "include_search_results": True,
+        "model": LIVE_TEST_MODEL,
+        "model_settings": ModelSettings(tool_choice="file_search"),
+        "tool_use_behavior": "stop_on_first_tool",
+    }
+
+
 async def _wait_for_vector_store(real_openai_client: AsyncOpenAI, agent):
     """Helper to wait for vector store processing to complete."""
     vector_store_id = agent._associated_vector_store_id
@@ -290,15 +303,7 @@ async def test_files_folder_reuse_without_missing_directory_warning(
     files_dir.mkdir()
     shutil.copy2(source_file, files_dir / source_file.name)
 
-    agent_kwargs = {
-        "name": "FileReuseAgent",
-        "instructions": "You are a document assistant who relies on FileSearch for answers.",
-        "files_folder": str(files_dir),
-        "include_search_results": True,
-        "model": LIVE_TEST_MODEL,
-        "model_settings": ModelSettings(tool_choice="file_search"),
-        "tool_use_behavior": "stop_on_first_tool",
-    }
+    agent_kwargs = _file_search_agent_kwargs("FileReuseAgent", files_dir)
 
     first_agent = Agent(**agent_kwargs)
     first_agent._openai_client = real_openai_client
@@ -606,15 +611,7 @@ async def test_vector_store_cleanup_on_init(real_openai_client: AsyncOpenAI, tmp
     file_a.write_text(source_file.read_text(encoding="utf-8"), encoding="utf-8")
     file_b.write_text(source_file.read_text(encoding="utf-8"), encoding="utf-8")
 
-    agent_kwargs = {
-        "name": "CleanupAgent",
-        "instructions": "Use FileSearch to answer from documents.",
-        "files_folder": str(files_dir),
-        "include_search_results": True,
-        "model": LIVE_TEST_MODEL,
-        "model_settings": ModelSettings(tool_choice="file_search"),
-        "tool_use_behavior": "stop_on_first_tool",
-    }
+    agent_kwargs = _file_search_agent_kwargs("CleanupAgent", files_dir)
 
     # First init: uploads both files and creates VS
     agent1 = Agent(**agent_kwargs)
@@ -677,15 +674,7 @@ async def test_file_reupload_on_mtime_update(real_openai_client: AsyncOpenAI, tm
     local_file = files_dir / "favorite_books.txt"
     shutil.copy2(source_file, local_file)
 
-    agent_kwargs = {
-        "name": "ReuploadAgent",
-        "instructions": "Use FileSearch to answer from documents.",
-        "files_folder": str(files_dir),
-        "include_search_results": True,
-        "model": LIVE_TEST_MODEL,
-        "model_settings": ModelSettings(tool_choice="file_search"),
-        "tool_use_behavior": "stop_on_first_tool",
-    }
+    agent_kwargs = _file_search_agent_kwargs("ReuploadAgent", files_dir)
 
     # First init: upload original file
     agent1 = Agent(**agent_kwargs)
