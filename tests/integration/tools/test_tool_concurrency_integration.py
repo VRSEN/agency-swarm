@@ -4,6 +4,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from agency_swarm import Agent, BaseTool
+from tests.conftest import LIVE_TEST_MODEL
 
 
 class TestToolConcurrencyEndToEnd:
@@ -64,7 +65,7 @@ class TestToolConcurrencyEndToEnd:
             If you encounter tool concurrency violations, include them in the errors_encountered list.""",
             tools=[SequentialTool, ParallelTool],
             output_type=self.ToolExecutionReport,
-            model="gpt-5.6-luna",
+            model=LIVE_TEST_MODEL,
         )
 
         # Ask agent to use both tools simultaneously

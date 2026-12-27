@@ -13,6 +13,7 @@ from pydantic import Field
 
 from agency_swarm import Agency, Agent
 from agency_swarm.tools import BaseTool
+from tests.conftest import LIVE_TEST_MODEL
 
 
 @pytest.fixture
@@ -50,35 +51,25 @@ def temp_files_folder(tmp_path: Path) -> Path:
     return files_folder
 
 
+def _create_fresh_agents() -> tuple[Agent, Agent]:
+    """Create two basic agents; call it again for new instances."""
+    agent_a = Agent(
+        name="AgentA",
+        instructions="You are Agent A. Use file_search when asked about documents.",
+        model=LIVE_TEST_MODEL,
+    )
+    agent_b = Agent(
+        name="AgentB",
+        instructions="You are Agent B. Use file_search when asked about documents.",
+        model=LIVE_TEST_MODEL,
+    )
+    return agent_a, agent_b
+
+
 @pytest.fixture
 def basic_agents() -> tuple[Agent, Agent]:
-    """Create two basic agents for testing."""
-    agent_a = Agent(
-        name="AgentA",
-        instructions="You are Agent A. Use file_search when asked about documents.",
-        model="gpt-5.6-luna",
-    )
-    agent_b = Agent(
-        name="AgentB",
-        instructions="You are Agent B. Use file_search when asked about documents.",
-        model="gpt-5.6-luna",
-    )
-    return agent_a, agent_b
-
-
-def _create_fresh_agents() -> tuple[Agent, Agent]:
-    """Create fresh agent instances (not cached by fixture)."""
-    agent_a = Agent(
-        name="AgentA",
-        instructions="You are Agent A. Use file_search when asked about documents.",
-        model="gpt-5.6-luna",
-    )
-    agent_b = Agent(
-        name="AgentB",
-        instructions="You are Agent B. Use file_search when asked about documents.",
-        model="gpt-5.6-luna",
-    )
-    return agent_a, agent_b
+    """Two basic agents for testing."""
+    return _create_fresh_agents()
 
 
 class TestSharedTools:

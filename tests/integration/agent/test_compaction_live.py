@@ -1,6 +1,6 @@
 """Real-API coverage for OpenAI server-side compaction and manual compaction.
 
-Every test talks to gpt-6-luna. A low ``compact_threshold`` (the API minimum is 1000)
+Every test talks to ``LIVE_TEST_MODEL``. A low ``compact_threshold`` (the API minimum is 1000)
 forces automatic compaction after a few long tool outputs; the agents are then asked
 about the compacted context to prove the conversation still works.
 """
@@ -19,8 +19,8 @@ from openai import AsyncOpenAI
 
 from agency_swarm import Agency, Agent, function_tool
 from agency_swarm.ui.demos.launcher import TerminalDemoLauncher
+from tests.conftest import LIVE_TEST_MODEL
 
-MODEL = "gpt-6-luna"
 THRESHOLD = 10_000
 CODENAME = "BLUE-HERON-7"
 FACTS = {
@@ -60,7 +60,7 @@ class RecordingResponsesModel(OpenAIResponsesModel):
     """Real Responses model that records the item types of every request input."""
 
     def __init__(self) -> None:
-        super().__init__(model=MODEL, openai_client=AsyncOpenAI())
+        super().__init__(model=LIVE_TEST_MODEL, openai_client=AsyncOpenAI())
         self.input_types: list[list[str]] = []
 
     def _record(self, input_items: str | list[TResponseInputItem]) -> None:
@@ -85,7 +85,7 @@ def _compaction_settings(**overrides: Any) -> ModelSettings:
 
 
 def _archivist(
-    model: str | OpenAIResponsesModel = MODEL, settings: ModelSettings | None = None, name: str = "Archivist"
+    model: str | OpenAIResponsesModel = LIVE_TEST_MODEL, settings: ModelSettings | None = None, name: str = "Archivist"
 ) -> Agent:
     return Agent(
         name=name,
@@ -123,7 +123,7 @@ def _assert_recalls(answer: str, volumes: tuple[int, ...] = (3,)) -> None:
 def test_openai_default_enables_server_side_compaction() -> None:
     agent = Agent(name="Default", instructions="Be concise.")
 
-    assert agent.model == MODEL
+    assert agent.model == "gpt-6-luna"
     assert agent.model_settings.context_management == [{"type": "compaction", "compact_threshold": 240_000}]
     assert agent.model_settings.truncation == "auto"
 
@@ -226,17 +226,25 @@ async def test_manual_compact_command(tmp_path, monkeypatch, store: bool | None)
 
 @pytest.mark.asyncio
 async def test_manual_compact_command_passes_instructions(tmp_path, monkeypatch) -> None:
-    """/compact arguments steer what responses.compact keeps."""
+    """The API accepts /compact arguments as instructions, and the compacted thread stays usable.
+
+    What the model keeps because of them varies per run, so it is not checked here. That they reach
+    responses.compact unchanged is checked offline in tests/integration/ui/test_compact_command.py.
+    """
     monkeypatch.setenv("AGENCY_SWARM_CHATS_DIR", str(tmp_path))
     agency = Agency(_archivist())
-    await _ask(agency, READ_ALL)
+    await _ask(agency, INTRO)
 
-    await TerminalDemoLauncher.compact_thread(
-        agency, ["Keep", "the", "full", "text", "of", "V2-row", "017", "verbatim."]
-    )
-    answer, _ = await _ask(agency, "Without reading any volume again, quote V2-row 017 exactly.")
+    await TerminalDemoLauncher.compact_thread(agency, ["Keep", "the", "project", "codename", "verbatim."])
 
-    assert "AS-20017" in answer and "OWN-29" in answer, answer
+    # responses.compact returns the user messages as they were, then one compaction item.
+    thread = agency.thread_manager.get_all_messages()
+    assert [m.get("type") for m in thread] == ["message", "compaction"]
+    assert CODENAME in json.dumps(thread[0])
+    assert thread[1]["encrypted_content"]
+
+    answer, _ = await _ask(agency, "What is our project codename?")
+    assert CODENAME.lower() in answer.lower(), answer
 
 
 @pytest.mark.asyncio

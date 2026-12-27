@@ -11,6 +11,7 @@ from agency_swarm.tools.utils import (
     tool_output_file_from_url,
     tool_output_image_from_path,
 )
+from tests.conftest import LIVE_TEST_MODEL
 
 FILES_DIR = Path(__file__).resolve().parents[2] / "data" / "files"
 
@@ -55,7 +56,7 @@ def _build_agency(*tool_types: type[BaseTool]) -> Agency:
             "When a matching attachment tool exists, call it immediately instead of asking for confirmation."
         ),
         tools=list(tool_types),
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
     return Agency(agent)
 

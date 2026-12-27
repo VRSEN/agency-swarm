@@ -1,4 +1,5 @@
 from agency_swarm import Agent
+from tests.conftest import LIVE_TEST_MODEL
 
 report_generator = Agent(
     name="ReportGenerator",
@@ -8,5 +9,5 @@ report_generator = Agent(
     ),
     instructions="./instructions.md",
     tools_folder="./tools",
-    model="gpt-5.6-luna",
+    model=LIVE_TEST_MODEL,
 )

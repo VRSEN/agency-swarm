@@ -15,10 +15,6 @@ ALLOWLIST = {
     "integration/fastapi/test_openclaw_model_auth.py": "OpenClaw alias and provider-model resolution",
     "integration/fastapi/test_openclaw_proxy_requests.py": "asserts the forwarded upstream payload model",
     "integration/fastapi/test_openclaw_proxy_streaming.py": "asserts the proxied upstream request model",
-    "integration/litellm_integration/test_litellm_models.py": "LiteLLM provider-prefix routing",
-    "integration/litellm_integration/test_litellm_openai_responses_history_switch.py": (
-        "pairs a prefixed and a bare id to prove cross-provider history replay"
-    ),
     "integration/litellm_integration/test_litellm_visualization.py": "LiteLLM provider-prefix routing",
     "test_agent_modules/test_agent_capabilities.py": "capability detection keyed to the model id",
     "test_agent_modules/test_agent_initialization.py": "provider-prefix handling and reasoning detection",

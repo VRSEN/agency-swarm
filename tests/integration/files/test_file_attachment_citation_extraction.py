@@ -17,6 +17,7 @@ import pytest
 
 from agency_swarm import Agency, Agent
 from agency_swarm.utils.citation_extractor import extract_direct_file_citations_from_history
+from tests.conftest import LIVE_TEST_MODEL
 
 
 def _skip_if_quota(err: Exception) -> None:
@@ -72,7 +73,7 @@ async def test_file_attachment_citation_extraction():
                     "information from the document. Be precise and reference exact text when "
                     "providing answers."
                 ),
-                model="gpt-5.6-luna",
+                model=LIVE_TEST_MODEL,
             )
 
             # Create agency with the agent
@@ -196,14 +197,14 @@ async def test_file_attachment_vs_vector_store_citation_distinction():
             name="VectorAgent",
             instructions="Use your FileSearch tool to answer questions.",
             files_folder=str(vector_dir),
-            model="gpt-5.6-luna",
+            model=LIVE_TEST_MODEL,
         )
 
         # Create agent for direct file attachments
         attachment_agent = Agent(
             name="AttachmentAgent",
             instructions="Analyze attached files directly and provide specific citations.",
-            model="gpt-5.6-luna",
+            model=LIVE_TEST_MODEL,
         )
 
         # Create agencies
