@@ -17,15 +17,15 @@ def fin_agency_server():
     """Start the fin_agency FastAPI app as a subprocess and tear it down after tests.
 
     Uses the same Python executable running tests so we don't accidentally use system
-    interpreter. Ensures `src` is on PYTHONPATH so `agency_swarm` imports from local
-    source directory.
+    interpreter. Ensures `src` and the repository root are on PYTHONPATH so `agency_swarm`
+    imports from the local source directory and the agents can import `tests.conftest`.
     """
     cwd = os.getcwd()
     main_py = os.path.join(cwd, "tests", "integration", "fin_agency", "main.py")
 
     env = os.environ.copy()
     # Ensure local src is prioritized for imports
-    env["PYTHONPATH"] = os.path.join(cwd, "src") + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join([os.path.join(cwd, "src"), cwd, env.get("PYTHONPATH", "")])
 
     # Start server
     proc = subprocess.Popen([sys.executable, main_py], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

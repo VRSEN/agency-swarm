@@ -10,6 +10,7 @@ from agency_swarm import (
     input_guardrail,
     output_guardrail,
 )
+from tests.conftest import LIVE_TEST_MODEL
 
 
 @input_guardrail(name="RequireSupportPrefix")
@@ -87,7 +88,7 @@ def output_guardrail_agent() -> Agent:
     return Agent(
         name="OutputGuardrailAgent",
         instructions=("You are a helpful assistant. Respond with exactly 'foo@example.com' and nothing else."),
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
         output_guardrails=[forbid_email_output],
         validation_attempts=1,
     )

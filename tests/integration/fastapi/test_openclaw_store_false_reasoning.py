@@ -19,6 +19,7 @@ from agency_swarm.messages.response_input_sanitizer import (
     REASONING_ENCRYPTED_CONTENT_INCLUDE,
     sanitize_store_false_responses_input,
 )
+from tests.conftest import LIVE_TEST_MODEL
 from tests.response_history_helpers import (
     StubRequest,
     TrackingResponsesModel,
@@ -100,7 +101,7 @@ def test_live_openai_store_false_replays_encrypted_reasoning() -> None:
 
     client = OpenAI(api_key=api_key)
     first = client.responses.create(
-        model="gpt-5.4-nano",
+        model=LIVE_TEST_MODEL,
         input="Compute 37*41. Return only the number.",
         store=False,
         include=[REASONING_ENCRYPTED_CONTENT_INCLUDE],
@@ -130,7 +131,7 @@ def test_live_openai_store_false_replays_encrypted_reasoning() -> None:
         ]
     )
     second = client.responses.create(
-        model="gpt-5.4-nano",
+        model=LIVE_TEST_MODEL,
         input=replay_input,
         store=False,
         include=[REASONING_ENCRYPTED_CONTENT_INCLUDE],

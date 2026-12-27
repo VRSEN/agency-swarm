@@ -1,6 +1,7 @@
 import pytest
 
 from agency_swarm import Agency, Agent
+from tests.conftest import LIVE_TEST_MODEL
 
 
 @pytest.mark.asyncio
@@ -11,7 +12,7 @@ async def test_agency_get_response_persists_messages(tmp_path, monkeypatch) -> N
     agent = Agent(
         name="ResponseAgent",
         instructions="Reply with a short greeting.",
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
     agency = Agency(agent)
 
@@ -33,7 +34,7 @@ async def test_agency_get_response_stream_persists_messages(tmp_path, monkeypatc
     agent = Agent(
         name="StreamAgent",
         instructions="Reply with a short greeting.",
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
     agency = Agency(agent)
 

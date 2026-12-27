@@ -1,6 +1,6 @@
 """Real-API coverage for OpenAI server-side compaction and manual compaction.
 
-Every test talks to gpt-6-luna. A low ``compact_threshold`` (the API minimum is 1000)
+Every test talks to ``LIVE_TEST_MODEL``. A low ``compact_threshold`` (the API minimum is 1000)
 forces automatic compaction after a few long tool outputs; the agents are then asked
 about the compacted context to prove the conversation still works.
 """
@@ -19,8 +19,8 @@ from openai import AsyncOpenAI
 
 from agency_swarm import Agency, Agent, function_tool
 from agency_swarm.ui.demos.launcher import TerminalDemoLauncher
+from tests.conftest import LIVE_TEST_MODEL
 
-MODEL = "gpt-6-luna"
 THRESHOLD = 10_000
 CODENAME = "BLUE-HERON-7"
 FACTS = {
@@ -60,7 +60,7 @@ class RecordingResponsesModel(OpenAIResponsesModel):
     """Real Responses model that records the item types of every request input."""
 
     def __init__(self) -> None:
-        super().__init__(model=MODEL, openai_client=AsyncOpenAI())
+        super().__init__(model=LIVE_TEST_MODEL, openai_client=AsyncOpenAI())
         self.input_types: list[list[str]] = []
 
     def _record(self, input_items: str | list[TResponseInputItem]) -> None:
@@ -85,7 +85,7 @@ def _compaction_settings(**overrides: Any) -> ModelSettings:
 
 
 def _archivist(
-    model: str | OpenAIResponsesModel = MODEL, settings: ModelSettings | None = None, name: str = "Archivist"
+    model: str | OpenAIResponsesModel = LIVE_TEST_MODEL, settings: ModelSettings | None = None, name: str = "Archivist"
 ) -> Agent:
     return Agent(
         name=name,
@@ -123,7 +123,7 @@ def _assert_recalls(answer: str, volumes: tuple[int, ...] = (3,)) -> None:
 def test_openai_default_enables_server_side_compaction() -> None:
     agent = Agent(name="Default", instructions="Be concise.")
 
-    assert agent.model == MODEL
+    assert agent.model == "gpt-6-luna"
     assert agent.model_settings.context_management == [{"type": "compaction", "compact_threshold": 240_000}]
     assert agent.model_settings.truncation == "auto"
 

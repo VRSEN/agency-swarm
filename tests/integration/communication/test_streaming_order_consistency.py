@@ -12,6 +12,7 @@ from agents.models.fake_id import FAKE_RESPONSES_ID
 from openai.types.shared import Reasoning
 
 from agency_swarm import Agency, Agent
+from tests.conftest import LIVE_TEST_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -180,8 +181,8 @@ async def test_full_streaming_flow_hardcoded_sequence(
         )
         user_message = "Start."
     else:
-        main_model = "gpt-5.6-luna"
-        helper_model = "gpt-5.6-luna"
+        main_model = LIVE_TEST_MODEL
+        helper_model = LIVE_TEST_MODEL
         main_model_settings = ModelSettings(
             reasoning=Reasoning(effort="low"),
             tool_choice="get_market_data",
@@ -392,7 +393,7 @@ async def test_nested_delegation_streaming() -> None:
             "Then use send_message to ask AgentB to process and analyze data. "
             "Finally respond with 'Complete'."
         ),
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
         tools=[],
     )
 
@@ -405,7 +406,7 @@ async def test_nested_delegation_streaming() -> None:
             "Then use process_data tool with the response. "
             "Finally respond 'Processed'."
         ),
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
         model_settings=ModelSettings(tool_choice="required"),
         tools=[process_data],
     )
@@ -414,7 +415,7 @@ async def test_nested_delegation_streaming() -> None:
         name="AgentC",
         description="Risk analyzer",
         instructions="When asked: use analyze_risk tool and respond 'Risk analyzed'.",
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
         model_settings=ModelSettings(tool_choice="required"),
         tools=[analyze_risk],
     )

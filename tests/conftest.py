@@ -8,6 +8,9 @@ from agency_swarm.utils.thread import ThreadManager
 
 load_dotenv()
 
+# The one model for every test that really calls OpenAI: the latest Luna.
+LIVE_TEST_MODEL = "gpt-6-luna"
+
 
 @pytest.fixture
 def mock_thread_manager():

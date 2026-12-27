@@ -22,6 +22,7 @@ import pytest
 import uvicorn
 
 from agency_swarm import Agency, Agent, run_fastapi
+from tests.conftest import LIVE_TEST_MODEL
 
 
 class TestFastAPIFileProcessing:
@@ -84,7 +85,7 @@ class TestFastAPIFileProcessing:
                 alternative text. If multiple phrases appear, include them all exactly as written.
                 """,
                 description="Agent that processes and analyzes file content",
-                model="gpt-5.6-luna",
+                model=LIVE_TEST_MODEL,
             )
 
             return Agency(

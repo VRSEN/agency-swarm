@@ -10,6 +10,7 @@ from pydantic import Field
 
 from agency_swarm import Agency, Agent
 from agency_swarm.tools import BaseTool
+from tests.conftest import LIVE_TEST_MODEL
 
 
 class StoreValueTool(BaseTool):
@@ -46,7 +47,7 @@ async def test_context_persistence_between_calls():
         name="ContextAgent",
         instructions="You store and retrieve data using the provided tools.",
         tools=[StoreValueTool, ReadValueTool],
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
 
     agency = Agency(agent)
@@ -89,7 +90,7 @@ def test_context_persistence_between_sync_calls():
         name="ContextAgent",
         instructions="You store and retrieve data using the provided tools.",
         tools=[StoreValueTool, ReadValueTool],
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
 
     agency = Agency(agent)
@@ -120,7 +121,7 @@ async def test_context_override_does_not_leak_between_runs():
         name="TestAgent",
         instructions="You read data using ReadValueTool.",
         tools=[ReadValueTool],
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
 
     agency = Agency(agent)

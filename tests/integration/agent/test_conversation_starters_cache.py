@@ -7,6 +7,7 @@ from agents.exceptions import AgentsException
 
 from agency_swarm import Agency, Agent, function_tool
 from agency_swarm.agent.conversation_starters_cache import extract_final_output_text, load_cached_starter
+from tests.conftest import LIVE_TEST_MODEL
 from tests.deterministic_model import DeterministicModel
 
 
@@ -73,7 +74,7 @@ async def test_conversation_starter_cache_reuse_without_llm(tmp_path, monkeypatc
     agent_cached = Agent(
         name="StarterAgent",
         instructions="You are helpful.",
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
         conversation_starters=[starter],
         cache_conversation_starters=True,
     )
@@ -220,7 +221,7 @@ async def test_conversation_starter_cache_skips_on_shared_instructions_change(tm
     agent = Agent(
         name="StarterAgent",
         instructions="You are helpful.",
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
         conversation_starters=[starter],
         cache_conversation_starters=True,
     )
@@ -244,7 +245,7 @@ async def test_conversation_starter_cache_populates_for_agency_tools(tmp_path, m
     ceo = Agent(
         name="CEO",
         instructions="Always use send_message to ask the Worker for weather.",
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
         conversation_starters=starters,
         cache_conversation_starters=True,
     )
@@ -252,7 +253,7 @@ async def test_conversation_starter_cache_populates_for_agency_tools(tmp_path, m
         name="Worker",
         instructions="Provide weather using get_weather.",
         tools=[get_weather],
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
     Agency(ceo, communication_flows=[(ceo > worker)], name="TerminalDemoAgency")
 

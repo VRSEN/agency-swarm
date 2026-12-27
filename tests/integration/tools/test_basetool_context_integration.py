@@ -4,6 +4,7 @@ import pytest
 from pydantic import Field
 
 from agency_swarm import Agency, Agent, BaseTool
+from tests.conftest import LIVE_TEST_MODEL
 
 
 @pytest.mark.asyncio
@@ -27,7 +28,7 @@ async def test_basetool_context_integration():
         name="ContextAgent",
         instructions="You read data from context using the ContextReaderTool.",
         tools=[ContextReaderTool],
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
 
     agency = Agency(agent)
@@ -64,7 +65,7 @@ async def test_basetool_async_context():
         name="AsyncAgent",
         instructions="You process data asynchronously.",
         tools=[AsyncContextTool],
-        model="gpt-5.6-luna",
+        model=LIVE_TEST_MODEL,
     )
 
     agency = Agency(agent)
