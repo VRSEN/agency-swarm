@@ -127,7 +127,7 @@ def perform_streamed_run(
             starting_agent=agent,
             input=input_items,
             context=master_context_for_run,
-            hooks=hooks_override,
+            hooks=session.wrap_hooks(hooks_override),
             run_config=run_config,
             max_turns=kwargs.get("max_turns", 1000000),
             session=session,
@@ -494,7 +494,6 @@ def run_stream_with_guardrails(
                 # Rotate run id so retry placeholder ids cannot collide with the
                 # failed attempt's preserved messages during deduplication.
                 current_agent_run_id = f"agent_run_{uuid.uuid4().hex}"
-                session.reset_current_agent()
                 input_items = []
                 continue
             except asyncio.CancelledError:

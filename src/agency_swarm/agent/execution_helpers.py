@@ -90,7 +90,7 @@ async def perform_single_run(
                 starting_agent=agent,
                 input=input_items,
                 context=master_context_for_run,
-                hooks=hooks_override,
+                hooks=session.wrap_hooks(hooks_override),
                 run_config=run_config,
                 max_turns=kwargs.get("max_turns", 1000000),
                 session=session,
@@ -154,7 +154,6 @@ async def run_with_guardrails(
             attempts_remaining -= 1
             # Retry with no new input: the session replays the store slice, which
             # now includes the persisted guardrail feedback.
-            session.reset_current_agent()
             input_items = []
             continue
         except InputGuardrailTripwireTriggered as e:
