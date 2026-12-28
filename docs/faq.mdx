@@ -10,8 +10,9 @@ icon: "question"
 <Accordion title="How do I set my OpenAI API key in my project?" icon="key">
 Set your API key in your code:
 ```python
-from agency_swarm import set_openai_key
-set_openai_key("YOUR_API_KEY")
+import os
+
+os.environ["OPENAI_API_KEY"] = "YOUR_API_KEY"  # set this before you create agents
 ```
 Or use a `.env` file:
 ```env
