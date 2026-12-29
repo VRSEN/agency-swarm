@@ -104,3 +104,17 @@ class TestLangchainIntegration:
 
         result = await function_tool.on_invoke_tool(None, json.dumps({"input_text": "hello"}))
         assert "Processed: hello" in result
+
+    @pytest.mark.asyncio
+    async def test_async_only_tool_execution(self) -> None:
+        # LangChain is optional and may be absent in base installations.
+        pytest.importorskip("langchain_core")
+        from langchain_core.tools import tool
+
+        @tool
+        async def echo(text: str) -> str:
+            """Return the supplied text."""
+            return text
+
+        function_tool = ToolFactory.from_langchain_tool(echo)
+        assert await function_tool.on_invoke_tool(None, '{"text": "hello"}') == "hello"

@@ -49,12 +49,10 @@ def from_langchain_tool(tool) -> FunctionTool:
         except Exception as e:  # pragma: no cover - defensive guard
             return f"Error: Invalid JSON input: {e}"
         try:
-            result = tool.run(args)
-            return result
+            return await tool.arun(args)
         except TypeError:
             if len(args) == 1:
-                result = tool.run(list(args.values())[0])
-                return result
+                return await tool.arun(list(args.values())[0])
             return f"Error parsing input for tool '{tool.__class__.__name__}'. Please open an issue on github."
         except Exception as e:  # pragma: no cover - passthrough
             return f"Error running LangChain tool: {e}"
