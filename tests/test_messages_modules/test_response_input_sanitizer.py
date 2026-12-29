@@ -130,3 +130,37 @@ def test_store_false_sanitizer_keeps_prior_encrypted_reasoning_boundary() -> Non
         },
         {"role": "user", "content": "again"},
     ]
+
+
+def test_store_false_sanitizer_drops_references_to_removed_turn_prefix() -> None:
+    current = {"role": "user", "content": "again"}
+    sanitized = sanitize_store_false_responses_input(
+        [
+            {"type": "message", "role": "user", "id": "msg_old", "content": "old"},
+            {"type": "message", "role": "assistant", "id": "msg_reply", "content": "working"},
+            {"type": "reasoning", "id": "rs_legacy", "summary": []},
+            current,
+            {"type": "item_reference", "id": "msg_old"},
+            {"type": "item_reference", "id": "msg_reply"},
+        ]
+    )
+
+    assert sanitized == [current]
+
+
+def test_store_false_sanitizer_does_not_drop_targets_of_discarded_references() -> None:
+    kept = {"type": "message", "role": "assistant", "id": "msg_kept", "content": "retained"}
+    reference = {"type": "item_reference", "id": "msg_kept"}
+    current = {"role": "user", "content": "again"}
+    sanitized = sanitize_store_false_responses_input(
+        [
+            kept,
+            {"role": "user", "content": "old"},
+            {"type": "reasoning", "id": "rs_legacy", "summary": []},
+            reference,
+            current,
+            reference,
+        ]
+    )
+
+    assert sanitized == [kept, current, reference]

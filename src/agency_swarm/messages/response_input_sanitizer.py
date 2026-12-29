@@ -30,13 +30,12 @@ def sanitize_store_false_responses_input(history: list[Any]) -> list[dict[str, A
         if dropping_legacy_response_span and _is_input_message(msg):
             dropping_legacy_response_span = False
         elif dropping_legacy_response_span:
-            if isinstance(msg, dict) and isinstance(msg.get("id"), str):
-                dropped_item_ids.add(msg["id"])
+            if isinstance(msg, dict):
+                _record_dropped_item(msg, dropped_item_ids)
             continue
         if isinstance(msg, dict) and msg.get("type") == "reasoning" and not msg.get("encrypted_content"):
-            _drop_previous_input_message(sanitized)
-            if isinstance(msg.get("id"), str):
-                dropped_item_ids.add(msg["id"])
+            _drop_previous_input_message(sanitized, dropped_item_ids)
+            _record_dropped_item(msg, dropped_item_ids)
             dropping_legacy_response_span = True
             continue
         if (
@@ -53,15 +52,18 @@ def sanitize_store_false_responses_input(history: list[Any]) -> list[dict[str, A
     return cast(list[dict[str, Any]], cleaned)
 
 
-def _drop_previous_input_message(messages: list[dict[str, Any]]) -> None:
-    while messages:
-        previous = messages[-1]
+def _record_dropped_item(item: dict[str, Any], dropped_item_ids: set[str]) -> None:
+    # An item_reference names its target, not an item of its own.
+    if item.get("type") != "item_reference" and isinstance(item.get("id"), str):
+        dropped_item_ids.add(item["id"])
+
+
+def _drop_previous_input_message(messages: list[dict[str, Any]], dropped_item_ids: set[str]) -> None:
+    while messages and messages[-1].get("type") != "reasoning":
+        previous = messages.pop()
+        _record_dropped_item(previous, dropped_item_ids)
         if _is_input_message(previous):
-            messages.pop()
             return
-        if previous.get("type") == "reasoning":
-            return
-        messages.pop()
 
 
 def _is_input_message(value: Any) -> bool:
