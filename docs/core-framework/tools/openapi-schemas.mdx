@@ -100,6 +100,10 @@ Argument descriptions:
 - `params`: Query parameters appended to every request generated from the schema.
 - `strict`: Whether to use strict OpenAI mode.
 
+Use the field names from the OpenAPI schema, including names with hyphens such as `team-id`.
+With `strict=False`, you can leave optional fields out of a request body. For example, a PATCH
+that changes only the title sends only that field. Send `null` explicitly to clear a nullable field.
+
 To add your tools to your agent with the 2nd option, simply pass the `tools` list to your agent:
 
 ```python

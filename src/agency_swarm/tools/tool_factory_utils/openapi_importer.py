@@ -119,7 +119,7 @@ def _create_invoke_for_path(path, verb, openapi, tool_schema, function_name, hea
         if param_model_:
             try:
                 parsed = param_model_(**param_container) if param_container else param_model_()
-                param_container = parsed.model_dump(mode="json")
+                param_container = parsed.model_dump(mode="json", by_alias=True)
             except ValidationError as e:
                 raise ModelBehaviorError(
                     f"Invalid JSON input in parameters for tool {param_model_.__name__}: {e}"
@@ -129,7 +129,8 @@ def _create_invoke_for_path(path, verb, openapi, tool_schema, function_name, hea
         if request_body_model_:
             try:
                 parsed = request_body_model_(**body_payload) if body_payload else request_body_model_()
-                body_payload = parsed.model_dump(mode="json")
+                # A PATCH can distinguish an omitted field from an explicit null.
+                body_payload = parsed.model_dump(mode="json", by_alias=True, exclude_unset=True)
             except ValidationError as e:
                 raise ModelBehaviorError(
                     f"Invalid JSON input in request body for tool {request_body_model_.__name__}: {e}"
