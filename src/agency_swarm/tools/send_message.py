@@ -69,14 +69,16 @@ class SendMessage(FunctionTool):
         self.sender_agent = sender_agent
         self._runtime_state = runtime_state
 
+        # Each tool owns its recipient set: flows registered through a
+        # different SendMessage class (e.g. one with needs_approval=True)
+        # must not become reachable through this tool. The runtime state
+        # still tracks every subagent, and pending-message tracking stays
+        # shared across the sender's tools.
+        self.recipients = {k.lower(): v for k, v in (recipients or {}).items()}
         if self._runtime_state is not None:
-            # Runtime-managed recipients share storage with the agency runtime state
-            self.recipients = self._runtime_state.subagents
             self._pending_per_thread = self._runtime_state.pending_per_thread
             self._pending_lock = self._runtime_state.pending_lock
         else:
-            # Fallback for legacy/standalone usage
-            self.recipients = {k.lower(): v for k, v in (recipients or {}).items()}
             self._pending_per_thread = {}
             self._pending_lock = asyncio.Lock()
 
@@ -192,6 +194,8 @@ class SendMessage(FunctionTool):
         # Store with lowercase key for case-insensitive lookup
         recipient_key = recipient_agent.name.lower()
         self.recipients[recipient_key] = recipient_agent
+        if self._runtime_state is not None:
+            self._runtime_state.subagents[recipient_key] = recipient_agent
 
         # Update the schema with new recipient enum
         self._update_schema()
