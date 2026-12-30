@@ -266,7 +266,7 @@ class SendMessage(FunctionTool):
         return _create_model(f"{cls.__name__}Params", __module__=cls.__module__, **extra_field_defs)
 
     def _create_recipient_agency_context(
-        self, wrapper: ToolContext[MasterContext] | RunContextWrapper[MasterContext]
+        self, wrapper: ToolContext[MasterContext] | RunContextWrapper[MasterContext], target_agent_name: str
     ) -> "AgencyContext":
         """Create agency context for the recipient agent."""
         # Avoid circular import
@@ -289,7 +289,6 @@ class SendMessage(FunctionTool):
 
         # Retrieve the runtime state for the recipient, falling back to a local runtime state if needed
         runtime_state = None
-        target_agent_name = self.recipient_agent.name
         if target_agent_name:
             runtime_state = wrapper.context.agent_runtime_state.get(target_agent_name)
 
@@ -392,9 +391,10 @@ class SendMessage(FunctionTool):
             # Mark this recipient as having a pending message for this thread
             pending_set.add(recipient_key)
 
-        self.recipient_agent = self.recipients[recipient_key]
+        # Parallel calls to this tool can await different recipients at the same time.
+        recipient_agent = self.recipients[recipient_key]
         sender_name_for_call = self.sender_agent.name
-        recipient_name_for_call = self.recipient_agent.name
+        recipient_name_for_call = recipient_agent.name
 
         logger.info(
             f"Agent '{sender_name_for_call}' invoking tool '{self.name}'. "
@@ -403,6 +403,7 @@ class SendMessage(FunctionTool):
         )
 
         try:
+            recipient_agency_context = self._create_recipient_agency_context(wrapper, recipient_name_for_call)
             use_streaming = wrapper.context._is_streaming if wrapper.context else False
 
             if use_streaming:
@@ -416,10 +417,7 @@ class SendMessage(FunctionTool):
                 final_output_text = ""
                 tool_calls_seen = []
 
-                # Create agency context for the recipient agent
-                recipient_agency_context = self._create_recipient_agency_context(wrapper)
-
-                stream = self.recipient_agent.get_response_stream(
+                stream = recipient_agent.get_response_stream(
                     message=message_content,
                     sender_name=self.sender_agent.name,
                     additional_instructions=additional_instructions or None,
@@ -431,8 +429,8 @@ class SendMessage(FunctionTool):
                     # Non-destructively add agent/caller and attach IDs
                     event = add_agent_name_to_event(
                         event,
-                        self.recipient_agent.name,
-                        self.sender_agent.name,
+                        recipient_name_for_call,
+                        sender_name_for_call,
                         agent_run_id=None,
                         parent_run_id=tool_call_id,
                     )
@@ -484,7 +482,7 @@ class SendMessage(FunctionTool):
                         sub_raw_responses = final_result.raw_responses
                         if sub_raw_responses:
                             # Get sub-agent's model name for accurate per-response pricing
-                            sub_agent_model_name = get_usage_tracking_model_name(self.recipient_agent.model)
+                            sub_agent_model_name = get_usage_tracking_model_name(recipient_agent.model)
                             # Store tuples of (model_name, response) for per-model cost calculation
                             for resp in sub_raw_responses:
                                 wrapper.context._sub_agent_raw_responses.append((sub_agent_model_name, resp))
@@ -499,10 +497,7 @@ class SendMessage(FunctionTool):
             else:
                 logger.debug(f"Calling target agent '{recipient_name_for_call}'.get_response...")
 
-                # Create agency context for the recipient agent
-                recipient_agency_context = self._create_recipient_agency_context(wrapper)
-
-                response = await self.recipient_agent.get_response(
+                response = await recipient_agent.get_response(
                     message=message_content,
                     sender_name=self.sender_agent.name,
                     additional_instructions=additional_instructions or None,
@@ -516,7 +511,7 @@ class SendMessage(FunctionTool):
                         sub_raw_responses = response.raw_responses
                         if sub_raw_responses:
                             # Get sub-agent's model name for accurate per-response pricing
-                            sub_agent_model_name = get_usage_tracking_model_name(self.recipient_agent.model)
+                            sub_agent_model_name = get_usage_tracking_model_name(recipient_agent.model)
                             # Store tuples of (model_name, response) for per-model cost calculation
                             for resp in sub_raw_responses:
                                 wrapper.context._sub_agent_raw_responses.append((sub_agent_model_name, resp))
@@ -545,7 +540,7 @@ class SendMessage(FunctionTool):
                 f"Input guardrail triggered during sub-call via tool '{self.name}' from "
                 f"'{sender_name_for_call}' to '{recipient_name_for_call}': {message}"
             )
-            if self.recipient_agent.raise_input_guardrail_error:
+            if recipient_agent.raise_input_guardrail_error:
                 return f"Error getting response from the agent: {message}"
             else:
                 return message
