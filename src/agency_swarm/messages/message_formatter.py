@@ -40,6 +40,15 @@ class IncompatibleChatHistoryError(RuntimeError):
     """Raised when stored chat history cannot be used with the current model protocol."""
 
 
+def _tool_call_ids(tool_calls: Any) -> set[str]:
+    """Collect the ids of a Chat Completions 'tool_calls' list."""
+    if not isinstance(tool_calls, list):
+        return set()
+    return {
+        call["id"] for call in tool_calls if isinstance(call, dict) and isinstance(call.get("id"), str) and call["id"]
+    }
+
+
 class MessageFormatter:
     """Handles message formatting and structure preparation."""
 
@@ -302,7 +311,9 @@ class MessageFormatter:
     def sanitize_tool_calls_in_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
         Ensures only the most recent assistant message in the history has a 'tool_calls' field.
-        Removes 'tool_calls' from all other messages.
+        Removes 'tool_calls' from all other messages, together with the 'tool' messages that
+        answered the removed calls: a tool result whose call is gone is rejected by every
+        Chat Completions provider.
         """
         # Find the index of the last assistant message
         last_assistant_idx = None
@@ -312,12 +323,22 @@ class MessageFormatter:
                 break
         if last_assistant_idx is None:
             return history
-        # Remove 'tool_calls' from all assistant messages except the last one
+        # Remove 'tool_calls' from all assistant messages except the last one, and drop the
+        # 'tool' messages that answered them. A result belongs to the call batch just before
+        # it, so a call id that a later batch reuses does not keep an older result alive.
         sanitized = []
+        open_call_ids: set[str] = set()
         for idx, msg in enumerate(history):
-            if msg.get("role") == "assistant" and "tool_calls" in msg and idx != last_assistant_idx:
-                msg = dict(msg)
-                msg.pop("tool_calls", None)
+            role = msg.get("role")
+            if role == "assistant":
+                if "tool_calls" in msg and idx != last_assistant_idx:
+                    msg = dict(msg)
+                    msg.pop("tool_calls", None)
+                    open_call_ids = set()
+                else:
+                    open_call_ids = _tool_call_ids(msg.get("tool_calls"))
+            elif role == "tool" and msg.get("tool_call_id") not in open_call_ids:
+                continue
             sanitized.append(msg)
         return sanitized
 
