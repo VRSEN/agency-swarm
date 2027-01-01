@@ -13,7 +13,7 @@ For example, almost every company employs an **accountant**. And so, if you buil
 
 However, although the **general process** for the same role across various companies is similar, the **specific process** is always unique. 
 
-For example, one company might do accounting **weekly**, another one **monthly**. One company might use **Xero**, another one **Quick books**. One company prefers to send invoices via **email**, another one via their **customer portal**, and so on. 
+For example, one company might do accounting **weekly**, another one **monthly**. One company might use **Xero**, another one **QuickBooks**. One company prefers to send invoices via **email**, another one via their **customer portal**, and so on. 
 
 As you can see, **even if you built an agent for the same role at one company, it’s not gonna be useful at another company**. 
 
@@ -101,7 +101,7 @@ if __name__ == "__main__":
 - File name must be `onboarding_tool.py`
 - The file needs to be placed in the **repository root directory**.
 - All field descriptions will be displayed during the onboarding process on our platform.
-- We will replace “_” with spaces, capitalize fields names and display them as titles, unless you `ui:title` parameter is provided.
+- We will replace “_” with spaces, capitalize field names and display them as titles, unless the `ui:title` parameter is provided.
 
 ## How This Will Look On Agencii
 
@@ -214,7 +214,7 @@ All that the user who wants to deploy your agency needs to do is simply fill out
     
 4. **Customize your agents**
     
-    Use the values from the generated [config.py](http://config.py) file in your code to customize your agents:
+    Use the values from the generated `config.py` file in your code to customize your agents:
     
     ```python
     from agency_swarm import Agent
@@ -249,7 +249,7 @@ All that the user who wants to deploy your agency needs to do is simply fill out
     - Customized the instructions.
     - Customized the model.
 5. Deploy and list on marketplace
-    1. Deploy your agent as usual, just make sure to commit the default `onboarding_config`for your own account.
+    1. Deploy your agent as usual, just make sure to commit the default `onboarding_config` for your own account.
     2. Test the agency is working as expected on your account first.
     3. List your agent on our marketplace by going to https://agencii.ai/marketplace/
 
@@ -271,7 +271,7 @@ You can use the following uiSchema parameters to customize the form:
 
 ### File Uploads
 
-To upload your files, you must add `"x-file-upload-path"` , and the type of the field must be set `list[str]` .
+To upload your files, you must add `"x-file-upload-path"`, and the type of the field must be set `list[str]`.
 
 ```python
 # List fields - use for multiple selections or file uploads
