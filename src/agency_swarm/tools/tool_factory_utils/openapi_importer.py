@@ -102,12 +102,12 @@ def _path_operations(path_item: dict[str, Any]) -> list[tuple[str, dict[str, Any
 
     An operation parameter overrides a path-level one with the same ``name`` and ``in``.
     """
-    shared = path_item.get("parameters", [])
+    # replace_refs: nested $ref would otherwise stay lazy proxies that json.dumps rejects in generate_model_from_schema.
+    shared = jsonref.replace_refs(path_item.get("parameters", []))
     operations: list[tuple[str, dict[str, Any]]] = []
     for verb, operation_ref in path_item.items():
-        if verb not in OPENAPI_HTTP_METHODS:
+        if verb.lower() not in OPENAPI_HTTP_METHODS:
             continue
-        # Without this, $ref request bodies stay lazy proxies that json.dumps rejects in generate_model_from_schema.
         operation = jsonref.replace_refs(operation_ref)
         own = operation.get("parameters", [])
         overridden = {(param["name"], param.get("in")) for param in own}

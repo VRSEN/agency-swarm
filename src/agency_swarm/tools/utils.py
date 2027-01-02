@@ -413,7 +413,7 @@ def validate_openapi_spec(spec: str):
             raise ValueError(f"Path item for '{path}' must be a dictionary.")
 
         for method, operation in path_item.items():
-            if method not in OPENAPI_HTTP_METHODS:
+            if method.lower() not in OPENAPI_HTTP_METHODS:
                 continue
             if "operationId" not in operation:
                 raise ValueError("Each operation must contain an 'operationId'.")

@@ -104,6 +104,28 @@ class TestFromOpenapiSchema:
         assert delete_params["required"] == ["id"]
         assert delete_params["properties"]["fields"]["type"] == "string"
 
+    def test_path_level_parameter_resolves_nested_ref(self):
+        ids = {"name": "ids", "in": "query", "schema": {"type": "array", "items": {"$ref": "#/components/schemas/Id"}}}
+        schema = {
+            "openapi": "3.1.0",
+            "servers": [{"url": "https://api.test.com"}],
+            "components": {"schemas": {"Id": {"type": "string"}}},
+            "paths": {"/users": {"parameters": [ids], "get": {"operationId": "list_users"}}},
+        }
+
+        (tool,) = ToolFactory.from_openapi_schema(schema)
+
+        assert "ids" in tool.params_json_schema["properties"]["parameters"]["properties"]
+
+    def test_uppercase_http_method_is_loaded(self):
+        schema = {
+            "openapi": "3.1.0",
+            "servers": [{"url": "https://api.test.com"}],
+            "paths": {"/users": {"GET": {"operationId": "list_users"}}},
+        }
+
+        assert [tool.name for tool in ToolFactory.from_openapi_schema(schema)] == ["list_users"]
+
     @pytest.mark.asyncio
     async def test_schemas_folder_sends_path_level_parameter(self, tmp_path, monkeypatch):
         spec = {
