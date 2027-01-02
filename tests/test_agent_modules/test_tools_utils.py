@@ -170,6 +170,17 @@ class TestValidateOpenAPISpec:
             ({"paths": {"/users": "invalid"}}, False),  # Invalid path item
             ({"paths": {"/users": {"get": {"description": "Get users"}}}}, False),  # Missing operationId
             ({"paths": {"/users": {"get": {"operationId": "getUsers"}}}}, False),  # Missing description
+            (
+                {
+                    "paths": {
+                        "/users/{id}": {
+                            "parameters": [{"name": "id", "in": "path", "required": True}],
+                            "get": {"operationId": "getUser", "description": "Get a user"},
+                        }
+                    }
+                },
+                True,
+            ),  # Path-level parameters
         ],
     )
     def test_validation(self, spec, should_pass):
