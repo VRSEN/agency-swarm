@@ -104,3 +104,35 @@ class TestLangchainIntegration:
 
         result = await function_tool.on_invoke_tool(None, json.dumps({"input_text": "hello"}))
         assert "Processed: hello" in result
+
+    @pytest.mark.asyncio
+    async def test_async_only_tool_execution(self) -> None:
+        # LangChain is optional and may be absent in base installations.
+        pytest.importorskip("langchain_core")
+        from langchain_core.tools import tool
+
+        @tool
+        async def echo(text: str) -> str:
+            """Return the supplied text."""
+            return text
+
+        function_tool = ToolFactory.from_langchain_tool(echo)
+        assert await function_tool.on_invoke_tool(None, '{"text": "hello"}') == "hello"
+
+    @pytest.mark.asyncio
+    async def test_sync_only_tool_runs_when_async_form_is_not_implemented(self) -> None:
+        pytest.importorskip("langchain_core")
+        from langchain_core.tools import BaseTool as LangChainBaseTool
+
+        class SyncOnlyTool(LangChainBaseTool):
+            name: str = "sync_only"
+            description: str = "Return the supplied text."
+
+            def _run(self, text: str) -> str:
+                return text
+
+            async def _arun(self, text: str) -> str:
+                raise NotImplementedError("sync_only does not support async")
+
+        function_tool = ToolFactory.from_langchain_tool(SyncOnlyTool())
+        assert await function_tool.on_invoke_tool(None, '{"text": "hello"}') == "hello"
